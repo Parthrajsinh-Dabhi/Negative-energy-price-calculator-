@@ -19,8 +19,11 @@ def add_cyclical_features(df: pd.DataFrame, col: str, period: int) -> pd.DataFra
     return df
 
 
-def load_v3_dataset(path: str = "C:/Users/parth/OneDrive/Desktop/german-energy-forecast/DATA/data/final_dataset_v3_2022_2026.csv") -> pd.DataFrame:
-    """Load v3 dataset with proper datetime index."""
+def load_v3_dataset(path: Optional[str] = None) -> pd.DataFrame:
+    """Load v3 dataset with proper datetime index. ``path`` defaults to ``config.data_path()``."""
+    if path is None:
+        from config import data_path
+        path = data_path()
     df = pd.read_csv(path)
     df["time"] = pd.to_datetime(df["time"], utc=True).dt.tz_convert("Europe/Berlin")
     df = df.set_index("time").sort_index()
@@ -163,17 +166,39 @@ def compute_spark_spread(
     heat_rate: float,
 ) -> pd.Series:
     """
-    Compute spark spread: electricity price - (gas price * heat rate).
-    
+    Spark spread WITHOUT carbon: electricity price - gas price * heat rate.
+
     Args:
-        price_series: Electricity price series (EUR/MWh)
-        gas_price: Gas price series (EUR/MWh)
-        heat_rate: Heat rate (MWh gas per MWh electricity)
-    
+        price_series: Electricity price series (EUR/MWh_el)
+        gas_price: Gas price (EUR/MWh gas, Hi), series or scalar
+        heat_rate: Heat rate (MWh gas per MWh electricity) = 1 / electrical efficiency
+
     Returns:
-        Spark spread series (EUR/MWh)
+        Spark spread series (EUR/MWh_el)
     """
     return price_series - (gas_price * heat_rate)
+
+
+def compute_clean_spark_spread(
+    price: pd.Series,
+    gas: float | pd.Series,
+    co2_price: float | pd.Series,
+    heat_rate: float,
+    ef: float = 0.201,
+) -> pd.Series:
+    """
+    Clean spark spread: price - gas * HR - co2 * EF * HR  (EUR/MWh_el).
+
+    Args:
+        price: Electricity price series (EUR/MWh_el)
+        gas: Gas price (EUR/MWh gas, Hi)
+        co2_price: CO2 price (EUR/t)
+        heat_rate: MWh gas per MWh electricity (= 1 / eta_el)
+        ef: Emission factor of natural gas, t CO2 per MWh gas (Hi); 0.201 = UBA value
+
+    Not included: heat credit, start costs, KWKG subsidy, grid fees and taxes on gas.
+    """
+    return compute_spark_spread(price, gas, heat_rate) - co2_price * ef * heat_rate
 
 
 def compute_high_price_flag(

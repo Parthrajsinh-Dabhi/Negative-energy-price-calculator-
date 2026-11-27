@@ -1,469 +1,283 @@
-from dataclasses import dataclass
-from typing import Optional, Literal
-import pandas as pd
+"""Decision logic of the legacy app: load-shift windows, high-price "avoid" windows and simple CHP
+dispatch blocks on PUBLISHED day-ahead prices.
+
+Published prices are facts, so every € figure here is a plain calculation, never weighted by a
+probability:
+
+- shift window saving  = sum over its steps of (baseline - price) * MW * step_h
+- avoid window cost    = sum over its steps of (price - baseline) * MW * step_h  (extra cost if you ran then)
+- CHP block value      = sum over its steps of clean spark spread * MW * step_h
+
+``baseline`` is the user's own reference price or, if none is given, the average price of the
+published horizon. P(negative) from the model is attached to windows as information only.
+Prices may be 15-minute or hourly; the step length is read from the index.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field, replace
+from typing import Literal, Optional
+
 import numpy as np
-from scipy import stats
+import pandas as pd
+
+MIN_VALUE_EUR = 0.005  # windows worth less than half a cent are noise
 
 
 @dataclass
 class AssetProfile:
+    """A flexible load (or, in the CHP tab, a CHP unit) described by its run constraints."""
     flexible_capacity_kw: float
-    min_runtime_hours: int = 1
-    max_runtime_hours: Optional[int] = None
-    baseline_price_eur_mwh: Optional[float] = None
-    max_daily_cycles: Optional[int] = None
-    ramp_rate_kw_per_h: Optional[float] = None
-    min_soc_pct: float = 0.0
-    max_soc_pct: float = 100.0
-    round_trip_efficiency: float = 0.9
+    min_runtime_hours: float = 1
+    max_runtime_hours: Optional[float] = None  # None = the whole horizon
+    baseline_price_eur_mwh: Optional[float] = None  # None = average price of the published horizon
+    max_daily_cycles: Optional[int] = None  # runs (starts) per local day; None = unlimited
+    min_off_hours: float = 1.0  # minimum pause between two selected runs
 
 
 @dataclass
 class Recommendation:
+    """One window on the published horizon. ``end`` is exclusive."""
     start: pd.Timestamp
     end: pd.Timestamp
-    expected_price_eur_mwh: float
-    prob_negative: float
-    expected_saving_eur: float
-    confidence: str
-    risk_score: float
-    kelly_fraction: float
-    signal_type: Literal["negative_price", "high_price", "chp_dispatch"] = "negative_price"
+    avg_price_eur_mwh: float
+    eur: float  # shift_in: saving vs baseline; avoid: extra cost vs baseline if the load ran here
+    energy_mwh: float
+    prob_negative: float  # mean model P(price < 0) over the window, NaN if not available; info only
+    signal_type: Literal["shift_in", "avoid"]
+
+    @property
+    def hours(self) -> float:
+        return (self.end - self.start) / pd.Timedelta(hours=1)
 
 
 @dataclass
-class DecisionContext:
-    """Runtime context for decision making."""
-    current_soc_pct: float = 50.0
-    recent_pnl_eur: float = 0.0
-    max_drawdown_pct: float = 0.1
-    risk_aversion: float = 1.0  # Higher = more conservative
+class ShiftPlan:
+    """Result of :func:`rank_windows`."""
+    baseline_eur_mwh: float
+    baseline_is_user_value: bool
+    shift_windows: list[Recommendation] = field(default_factory=list)  # best first
+    avoid_windows: list[Recommendation] = field(default_factory=list)  # most expensive first
+
+    @property
+    def total_saving_eur(self) -> float:
+        return float(sum(w.eur for w in self.shift_windows))
 
 
-def _confidence_label(proba: float) -> str:
-    if proba >= 0.7:
-        return "High"
-    elif proba >= 0.4:
-        return "Medium"
-    return "Low"
+@dataclass
+class ChpBlock:
+    """A CHP run block with positive clean spark spread in every step. ``end`` is exclusive."""
+    start: pd.Timestamp
+    end: pd.Timestamp
+    avg_spread_eur_mwh: float
+    value_eur: float
+    energy_mwh: float
+
+    @property
+    def hours(self) -> float:
+        return (self.end - self.start) / pd.Timedelta(hours=1)
 
 
-def _risk_score(proba: float, price_vol: float, consecutive_neg: int) -> float:
-    """Compute risk score [0,1] - higher = riskier."""
-    if not np.isfinite(price_vol):
-        price_vol = 20.0
-    vol_component = min(price_vol / 50.0, 1.0) * 0.3
-    prob_component = (1 - proba) * 0.5
-    regime_component = min(consecutive_neg / 12.0, 1.0) * 0.2
-    return vol_component + prob_component + regime_component
+def step_hours(index: pd.DatetimeIndex) -> float:
+    """Length of one step in hours (smallest spacing of the index; 1.0 if it has < 2 entries)."""
+    if len(index) < 2:
+        return 1.0
+    return float(pd.Series(index).diff().dropna().min() / pd.Timedelta(hours=1))
 
 
-def _kelly_fraction(proba: float, avg_win: float, avg_loss: float) -> float:
-    """Kelly criterion for position sizing."""
-    if not np.isfinite(avg_win) or not np.isfinite(avg_loss):
-        return 0.0
-    if avg_loss <= 0:
-        return 0.0
-    b = avg_win / avg_loss
-    p = proba
-    q = 1 - p
-    if b <= 0:
-        return 0.0
-    kelly = (b * p - q) / b
-    return float(max(0.0, min(kelly * 0.5, 1.0)))  # Half-Kelly for safety
+def _select_windows(
+    value_per_step: np.ndarray,
+    index: pd.DatetimeIndex,
+    asset: AssetProfile,
+    max_windows: int,
+    eligible: Optional[np.ndarray] = None,
+) -> list[tuple[int, int, float]]:
+    """Best non-overlapping windows as (start_pos, end_pos_exclusive, value), best first.
+
+    Every contiguous window with a length between min and max runtime is a candidate; its value is
+    the sum of ``value_per_step``. Candidates are taken greedily by value. A new window must keep
+    ``min_off_hours`` distance to every chosen one (so no two runs merge into one longer than max
+    runtime) and respect ``max_daily_cycles`` (counted on the local start date). With ``eligible``
+    every step of a window must be eligible.
+    """
+    n = len(value_per_step)
+    dt = step_hours(index)
+    min_steps = max(1, math.ceil(asset.min_runtime_hours / dt - 1e-9))
+    max_h = asset.max_runtime_hours if asset.max_runtime_hours is not None else n * dt
+    max_steps = min(n, math.floor(max_h / dt + 1e-9))
+    gap_steps = math.ceil(asset.min_off_hours / dt - 1e-9)
+    if n == 0 or min_steps > max_steps:
+        return []
+
+    csum = np.concatenate([[0.0], np.cumsum(value_per_step)])
+    bad = None if eligible is None else np.concatenate([[0], np.cumsum(~eligible)])
+    starts, lengths, values = [], [], []
+    for length in range(min_steps, max_steps + 1):
+        s = np.arange(0, n - length + 1)
+        v = csum[s + length] - csum[s]
+        ok = v > MIN_VALUE_EUR
+        if bad is not None:
+            ok &= (bad[s + length] - bad[s]) == 0
+        starts.append(s[ok])
+        lengths.append(np.full(ok.sum(), length))
+        values.append(v[ok])
+    if not starts:
+        return []
+    starts, lengths, values = np.concatenate(starts), np.concatenate(lengths), np.concatenate(values)
+    order = np.lexsort((-lengths, starts, -values))  # value desc, then earlier, then longer
+
+    dates = pd.Index(index.date)
+    chosen: list[tuple[int, int, float]] = []
+    runs_per_day: dict = {}
+    for k in order:
+        s, e, v = int(starts[k]), int(starts[k] + lengths[k]), float(values[k])
+        if any(s < ce + gap_steps and cs < e + gap_steps for cs, ce, _ in chosen):
+            continue
+        day = dates[s]
+        if asset.max_daily_cycles is not None and runs_per_day.get(day, 0) >= asset.max_daily_cycles:
+            continue
+        chosen.append((s, e, v))
+        runs_per_day[day] = runs_per_day.get(day, 0) + 1
+        if len(chosen) >= max_windows:
+            break
+    return chosen
 
 
-def _detect_high_price_windows(
+def _window_end(index: pd.DatetimeIndex, end_pos: int, dt_h: float) -> pd.Timestamp:
+    return index[end_pos - 1] + pd.Timedelta(hours=dt_h)
+
+
+def _avoid_windows(
     prices: pd.Series,
-    is_high_price_hour: pd.Series,
-    asset: AssetProfile,
-    horizon_hours: int = 48,
+    is_high: pd.Series,
+    baseline: float,
+    mw: float,
+    blocked: np.ndarray,
+    probas: pd.Series,
+    max_windows: int,
 ) -> list[Recommendation]:
-    """
-    Detect contiguous high-price windows where prices exceed the 90th percentile threshold.
-    
-    Only considers hours 1-24 (where real day-ahead prices exist via ENTSO-E).
-    Hours 25-48 are forced to False since no day-ahead price exists yet for D+1.
-    """
-    # Only flag hours 1-24 (indices 0-23); hours 25-48 (indices 24-47) forced to False
-    # No day-ahead price exists yet for D+1 hours; flag disabled rather than proxied to avoid introducing an unvalidated price estimate.
-    is_hp = is_high_price_hour.copy()
-    if len(is_hp) > 24:
-        is_hp.iloc[24:] = False
-    
-    df = pd.DataFrame({
-        "price": prices,
-        "is_high_price": is_hp,
-    }).iloc[:horizon_hours].copy()
-    
-    min_h = asset.min_runtime_hours
-    max_h = asset.max_runtime_hours or horizon_hours
-    
-    windows = []
-    for start_idx in range(len(df) - min_h + 1):
-        for length in range(min_h, min(max_h, len(df) - start_idx) + 1):
-            end_idx = start_idx + length
-            window = df.iloc[start_idx:end_idx]
-            
-            # Window must have ALL hours flagged as high-price
-            if not window["is_high_price"].all():
-                continue
-            
-            avg_price = window["price"].mean()
-            
-            windows.append(Recommendation(
-                start=window.index[0],
-                end=window.index[-1] + pd.Timedelta(hours=1),
-                expected_price_eur_mwh=avg_price,
-                prob_negative=0.0,  # Not a negative-price signal
-                expected_saving_eur=0.0,  # Avoidance signal, not a saving
-                confidence="High",  # High confidence in price data
-                risk_score=0.0,
-                kelly_fraction=0.0,
-                signal_type="high_price",
-            ))
-    
-    # Sort by price (highest first for avoidance priority)
-    windows.sort(key=lambda w: w.expected_price_eur_mwh, reverse=True)
-    
-    # Greedy non-overlapping selection
-    selected = []
-    occupied = set()
-    for w in windows:
-        window_hours = set(pd.date_range(w.start, w.end - pd.Timedelta(hours=1), freq="h"))
-        if window_hours & occupied:
+    """Maximal runs of high-price steps (not overlapping shift windows) that cost more than baseline."""
+    dt = step_hours(prices.index)
+    flag = is_high.reindex(prices.index, fill_value=False).to_numpy(dtype=bool) & ~blocked
+    out = []
+    pos = 0
+    while pos < len(flag):
+        if not flag[pos]:
+            pos += 1
             continue
-        selected.append(w)
-        occupied |= window_hours
-    
-    return selected[:5]
-
-
-def _merge_adjacent_chp_windows(windows: list[Recommendation]) -> list[Recommendation]:
-    """
-    Merge adjacent CHP dispatch windows (zero gap between end and next start).
-    
-    This is a post-processing step after greedy selection - does not change
-    the window-search logic, only affects display grouping.
-    """
-    if not windows:
-        return windows
-    
-    # Sort by start time
-    windows = sorted(windows, key=lambda w: w.start)
-    
-    merged = []
-    current = windows[0]
-    
-    for next_win in windows[1:]:
-        # Check if adjacent: current.end == next_win.start (zero gap)
-        if current.end == next_win.start:
-            # Merge: weighted average spread by duration
-            cur_dur = (current.end - current.start).total_seconds() / 3600
-            next_dur = (next_win.end - next_win.start).total_seconds() / 3600
-            total_dur = cur_dur + next_dur
-            
-            weighted_spread = (
-                current.expected_price_eur_mwh * cur_dur +
-                next_win.expected_price_eur_mwh * next_dur
-            ) / total_dur
-            
-            current = Recommendation(
-                start=current.start,
-                end=next_win.end,
-                expected_price_eur_mwh=weighted_spread,
-                prob_negative=0.0,
-                expected_saving_eur=current.expected_saving_eur + next_win.expected_saving_eur,
-                confidence="High",
-                risk_score=0.0,
-                kelly_fraction=0.0,
-                signal_type="chp_dispatch",
-            )
-        else:
-            merged.append(current)
-            current = next_win
-    
-    merged.append(current)
-    return merged
-
-
-def _detect_chp_windows(
-    spread: pd.Series,
-    asset: AssetProfile,
-    horizon_hours: int = 48,
-) -> list[Recommendation]:
-    """
-    Detect contiguous CHP dispatch windows where spark spread > 0.
-    
-    Only considers hours where spread is positive for the full window duration
-    (same "all hours must qualify" logic as high-price detector).
-    Ranked by total spread value (sum of spread * capacity).
-    """
-    df = pd.DataFrame({
-        "spread": spread,
-    }).iloc[:horizon_hours].copy()
-    
-    # Flag hours with positive spread
-    df["is_positive_spread"] = df["spread"] > 0
-    
-    min_h = asset.min_runtime_hours
-    max_h = asset.max_runtime_hours or horizon_hours
-    
-    windows = []
-    for start_idx in range(len(df) - min_h + 1):
-        for length in range(min_h, min(max_h, len(df) - start_idx) + 1):
-            end_idx = start_idx + length
-            window = df.iloc[start_idx:end_idx]
-            
-            # Window must have ALL hours with positive spread
-            if not window["is_positive_spread"].all():
-                continue
-            
-            avg_spread = window["spread"].mean()
-            total_spread_value = window["spread"].sum() * asset.flexible_capacity_kw / 1000
-            
-            windows.append(Recommendation(
-                start=window.index[0],
-                end=window.index[-1] + pd.Timedelta(hours=1),
-                expected_price_eur_mwh=avg_spread,  # avg spread instead of price
-                prob_negative=0.0,  # Not a negative-price signal
-                expected_saving_eur=total_spread_value,  # Total spread revenue opportunity
-                confidence="High",  # High confidence in spread data
-                risk_score=0.0,
-                kelly_fraction=0.0,
-                signal_type="chp_dispatch",
-            ))
-    
-    # Sort by total spread value (highest first)
-    windows.sort(key=lambda w: w.expected_saving_eur, reverse=True)
-    
-    # Greedy non-overlapping selection
-    selected = []
-    occupied = set()
-    for w in windows:
-        window_hours = set(pd.date_range(w.start, w.end - pd.Timedelta(hours=1), freq="h"))
-        if window_hours & occupied:
-            continue
-        selected.append(w)
-        occupied |= window_hours
-    
-    # Post-process: merge adjacent windows (zero gap)
-    selected = _merge_adjacent_chp_windows(selected)
-    
-    return selected[:5]
+        end = pos
+        while end < len(flag) and flag[end]:
+            end += 1
+        seg = prices.iloc[pos:end]
+        cost = float(((seg - baseline) * mw * dt).sum())
+        if cost > MIN_VALUE_EUR:
+            out.append(Recommendation(
+                start=prices.index[pos], end=_window_end(prices.index, end, dt),
+                avg_price_eur_mwh=float(seg.mean()), eur=cost, energy_mwh=mw * dt * (end - pos),
+                prob_negative=float(probas.iloc[pos:end].mean()), signal_type="avoid"))
+        pos = end
+    out.sort(key=lambda w: w.avg_price_eur_mwh, reverse=True)
+    return out[:max_windows]
 
 
 def rank_windows(
     prices: pd.Series,
-    probas: pd.Series,
     asset: AssetProfile,
-    horizon_hours: int = 48,
-    price_vol: Optional[pd.Series] = None,
-    consec_neg: Optional[pd.Series] = None,
-    context: Optional[DecisionContext] = None,
+    *,
+    probas: Optional[pd.Series] = None,
     is_high_price_hour: Optional[pd.Series] = None,
-) -> list[Recommendation]:
-    """Rank contiguous windows by risk-adjusted expected value.
-    
-    If is_high_price_hour is provided, also returns high-price avoidance windows
-    (for hours 1-24 only where real day-ahead prices exist).
+    max_windows: int = 5,
+    max_avoid_windows: int = 3,
+) -> ShiftPlan:
+    """Best load-shift windows on published prices, ranked by real € saving vs. the baseline.
+
+    ``prices``: published day-ahead prices (15-minute or hourly) for the horizon, EUR/MWh.
+    ``probas``: optional P(price < 0) per step, attached to windows as information only.
+    ``is_high_price_hour``: optional bool per step; contiguous flagged runs (outside shift windows)
+    that cost more than the baseline are returned as "avoid" windows.
+    Cheap positive-price hours count like negative ones: only (baseline - price) matters.
     """
-    context = context or DecisionContext()
-    df = pd.DataFrame({
-        "price": prices,
-        "proba_neg": probas,
-    }).iloc[:horizon_hours].copy()
+    prices = prices.dropna()
+    probas = (probas if probas is not None else pd.Series(np.nan, index=prices.index)).reindex(prices.index)
+    user_baseline = asset.baseline_price_eur_mwh is not None
+    baseline = float(asset.baseline_price_eur_mwh) if user_baseline else float(prices.mean())
+    plan = ShiftPlan(baseline_eur_mwh=baseline, baseline_is_user_value=user_baseline)
+    if prices.empty:
+        return plan
 
-    if price_vol is not None:
-        df["price_vol"] = price_vol.iloc[:horizon_hours]
-    else:
-        df["price_vol"] = df["price"].rolling(24).std().fillna(20.0)
+    dt = step_hours(prices.index)
+    mw = asset.flexible_capacity_kw / 1000.0
+    saving = ((baseline - prices) * mw * dt).to_numpy(dtype=float)
+    blocked = np.zeros(len(prices), dtype=bool)
+    for s, e, v in _select_windows(saving, prices.index, asset, max_windows):
+        seg = prices.iloc[s:e]
+        plan.shift_windows.append(Recommendation(
+            start=prices.index[s], end=_window_end(prices.index, e, dt),
+            avg_price_eur_mwh=float(seg.mean()), eur=v, energy_mwh=mw * dt * (e - s),
+            prob_negative=float(probas.iloc[s:e].mean()), signal_type="shift_in"))
+        blocked[s:e] = True
 
-    if consec_neg is not None:
-        df["consec_neg"] = consec_neg.iloc[:horizon_hours]
-    else:
-        df["consec_neg"] = ((df["price"] < 0).astype(int)
-                            .groupby((df["price"] < 0).astype(int).diff().ne(0).cumsum())
-                            .cumsum())
-
-    baseline = asset.baseline_price_eur_mwh or df["price"].mean()
-    df["saving_per_mwh"] = baseline - df["price"]
-    df["expected_saving_per_mwh"] = df["saving_per_mwh"] * df["proba_neg"]
-
-    min_h = asset.min_runtime_hours
-    max_h = asset.max_runtime_hours or horizon_hours
-
-    # Negative-price windows (load-shifting TO these hours)
-    neg_windows = []
-    for start_idx in range(len(df) - min_h + 1):
-        for length in range(min_h, min(max_h, len(df) - start_idx) + 1):
-            end_idx = start_idx + length
-            window = df.iloc[start_idx:end_idx]
-            avg_saving = window["expected_saving_per_mwh"].mean()
-            avg_proba = window["proba_neg"].mean()
-            avg_price = window["price"].mean()
-            avg_vol = window["price_vol"].mean()
-            max_consec_neg = window["consec_neg"].max()
-
-            if avg_saving <= 0:
-                continue
-
-            risk = _risk_score(avg_proba, avg_vol, max_consec_neg)
-
-            # Kelly sizing based on window stats
-            win_abs = window["saving_per_mwh"].clip(lower=0).mean()
-            loss_abs = window["saving_per_mwh"].clip(upper=0).abs().mean()
-            kelly = _kelly_fraction(avg_proba, win_abs, loss_abs)
-
-            # Apply risk aversion
-            adjusted_kelly = kelly / (1 + context.risk_aversion * risk)
-
-            total_saving_eur = avg_saving * asset.flexible_capacity_kw * length / 1000
-            risk_adjusted_saving = total_saving_eur * adjusted_kelly
-
-            confidence = _confidence_label(avg_proba)
-
-            neg_windows.append(Recommendation(
-                start=window.index[0],
-                end=window.index[-1] + pd.Timedelta(hours=1),
-                expected_price_eur_mwh=avg_price,
-                prob_negative=avg_proba,
-                expected_saving_eur=risk_adjusted_saving,
-                confidence=confidence,
-                risk_score=risk,
-                kelly_fraction=adjusted_kelly,
-                signal_type="negative_price",
-            ))
-
-    # Sort by risk-adjusted expected saving
-    neg_windows.sort(key=lambda w: w.expected_saving_eur, reverse=True)
-
-    # Filter out noise: drop negative-price windows with negligible/zero expected saving
-    EPSILON = 0.01  # €0.01 minimum meaningful saving
-    genuine_neg_windows = [w for w in neg_windows if w.expected_saving_eur > EPSILON]
-
-    # Greedy non-overlapping selection with daily cycle limit for negative-price windows
-    selected = []
-    occupied = set()
-    daily_cycles = {}
-    for w in genuine_neg_windows:
-        window_hours = set(pd.date_range(w.start, w.end - pd.Timedelta(hours=1), freq="h"))
-        if window_hours & occupied:
-            continue
-
-        day_key = w.start.date()
-        cycles_today = daily_cycles.get(day_key, 0)
-        if asset.max_daily_cycles and cycles_today >= asset.max_daily_cycles:
-            continue
-
-        selected.append(w)
-        occupied |= window_hours
-        daily_cycles[day_key] = cycles_today + 1
-
-    # High-price avoidance windows (load-shifting AWAY FROM these hours)
-    hp_selected = []
     if is_high_price_hour is not None:
-        hp_windows = _detect_high_price_windows(prices, is_high_price_hour, asset, horizon_hours)
-        # Add high-price windows that don't overlap with selected negative-price windows
-        for w in hp_windows:
-            window_hours = set(pd.date_range(w.start, w.end - pd.Timedelta(hours=1), freq="h"))
-            if window_hours & occupied:
-                continue
-            hp_selected.append(w)
-            occupied |= window_hours
-
-    # Combine: prioritize high-price windows (guaranteed at least 1 slot if available)
-    # Fill remaining slots with negative-price windows ranked by saving
-    final = []
-    hp_limit = 1 if hp_selected else 0  # Reserve at least 1 slot for high-price
-    neg_limit = 5 - hp_limit
-    
-    # Add high-price windows first (they're already sorted by price desc)
-    final.extend(hp_selected[:hp_limit])
-    
-    # Add negative-price windows up to remaining slots
-    final.extend(selected[:neg_limit])
-    
-    # If we have fewer high-price windows than reserved slot, fill with more negative-price
-    if len(hp_selected) < hp_limit and len(selected) > neg_limit:
-        final.extend(selected[neg_limit:neg_limit + (hp_limit - len(hp_selected))])
-
-    return final[:5]
+        plan.avoid_windows = _avoid_windows(prices, is_high_price_hour, baseline, mw, blocked, probas,
+                                            max_avoid_windows)
+    return plan
 
 
-def optimize_portfolio(
-    recommendations: list[Recommendation],
-    asset: AssetProfile,
-    max_concurrent_mw: Optional[float] = None,
-) -> list[Recommendation]:
-    """Select subset respecting capacity and risk constraints."""
-    if not recommendations:
+def select_chp_windows(spread: pd.Series, asset: AssetProfile, max_blocks: int = 5) -> list[ChpBlock]:
+    """Best CHP run blocks on a clean spark spread series (EUR/MWh_el, 15-minute or hourly).
+
+    Every step of a block has a positive spread; a block lasts between min and max runtime; two
+    blocks are at least ``asset.min_off_hours`` apart, so no shown block is ever longer than max
+    runtime. Value = sum(spread * MW * step_h). Returned in time order.
+    """
+    spread = spread.dropna()
+    if spread.empty:
         return []
-
-    max_cap = max_concurrent_mw or asset.flexible_capacity_kw / 1000
-
-    # Sort by risk-adjusted return
-    recs = sorted(recommendations, key=lambda r: r.expected_saving_eur, reverse=True)
-
-    selected = []
-    total_mw = 0.0
-    for r in recs:
-        mw = asset.flexible_capacity_kw / 1000 * r.kelly_fraction
-        if total_mw + mw <= max_cap:
-            selected.append(r)
-            total_mw += mw
-
-    return selected
+    dt = step_hours(spread.index)
+    mw = asset.flexible_capacity_kw / 1000.0
+    values = spread.to_numpy(dtype=float)
+    chosen = _select_windows(values * mw * dt, spread.index, asset, max_blocks, eligible=values > 0)
+    blocks = [ChpBlock(start=spread.index[s], end=_window_end(spread.index, e, dt),
+                       avg_spread_eur_mwh=float(values[s:e].mean()), value_eur=v, energy_mwh=mw * dt * (e - s))
+              for s, e, v in chosen]
+    return sorted(blocks, key=lambda b: b.start)
 
 
-def sensitivity_analysis(
-    prices: pd.Series,
-    probas: pd.Series,
-    base_capacity_kw: float,
-    min_runtime: int,
-) -> pd.DataFrame:
-    """Show how recommendations change with different flexibility durations."""
-    results = []
-    for hours in [2, 4, 6, 8]:
-        asset = AssetProfile(
-            flexible_capacity_kw=base_capacity_kw,
-            min_runtime_hours=min(hours, min_runtime),
-            max_runtime_hours=hours,
-        )
-        recs = rank_windows(prices, probas, asset)
-        total_saving = sum(r.expected_saving_eur for r in recs)
-        results.append({
-            "flex_hours": hours,
-            "n_windows": len(recs),
-            "total_expected_saving_eur": total_saving,
-            "best_window_saving_eur": recs[0].expected_saving_eur if recs else 0,
+def sensitivity_analysis(prices: pd.Series, asset: AssetProfile, flex_hours=(2, 4, 6, 8)) -> pd.DataFrame:
+    """Total and best-window saving if the load could run for at most ``h`` hours, for each h."""
+    rows = []
+    for h in flex_hours:
+        variant = replace(asset, max_runtime_hours=h, min_runtime_hours=min(h, asset.min_runtime_hours))
+        plan = rank_windows(prices, variant)
+        rows.append({
+            "flex_hours": h,
+            "n_windows": len(plan.shift_windows),
+            "total_saving_eur": plan.total_saving_eur,
+            "best_window_saving_eur": plan.shift_windows[0].eur if plan.shift_windows else 0.0,
         })
-    return pd.DataFrame(results)
+    return pd.DataFrame(rows)
 
 
-def scenario_analysis(
-    prices: pd.Series,
-    probas: pd.Series,
-    asset: AssetProfile,
-    scenarios: dict[str, float],
-) -> pd.DataFrame:
-    """Test recommendations under different price scenarios (multipliers)."""
-    baseline = asset.baseline_price_eur_mwh or prices.mean()
-    results = []
-    for name, mult in scenarios.items():
-        adj_prices = prices * mult
-        asset_adj = AssetProfile(
-            flexible_capacity_kw=asset.flexible_capacity_kw,
-            min_runtime_hours=asset.min_runtime_hours,
-            max_runtime_hours=asset.max_runtime_hours,
-            baseline_price_eur_mwh=baseline * mult,
-        )
-        recs = rank_windows(adj_prices, probas, asset_adj)
-        total = sum(r.expected_saving_eur for r in recs)
-        results.append({
-            "scenario": name,
-            "price_multiplier": mult,
-            "total_saving_eur": total,
-            "n_windows": len(recs),
-        })
-    return pd.DataFrame(results)
+def next_hour_proba(model, X_live: pd.DataFrame, last_price_hour: Optional[pd.Timestamp] = None) -> pd.Series:
+    """Model P(price < 0) indexed by the hour it PREDICTS.
+
+    Feature row t predicts hour t+1 (training target ``price.shift(-1) < 0``), so the result's
+    index is ``X_live.index + 1h``. Rows predicting beyond ``last_price_hour`` (default: the last
+    feature row, i.e. that row is dropped) are removed. Name ``proba_negative``.
+    """
+    if X_live.empty:
+        return pd.Series(dtype=float, name="proba_negative")
+    limit = X_live.index[-1] if last_price_hour is None else last_price_hour
+    target = X_live.index + pd.Timedelta(hours=1)
+    keep = target <= limit
+    if not keep.any():
+        return pd.Series(dtype=float, name="proba_negative")
+    return pd.Series(model.predict_proba(X_live[keep])[:, 1], index=target[keep], name="proba_negative")
+
+
+def hourly_to_steps(hourly: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
+    """Forward-fill hourly values (e.g. P(neg)) onto the (15-minute) steps of the same hour; NaN where missing."""
+    out = hourly.sort_index().reindex(index, method="ffill", tolerance=pd.Timedelta(minutes=45))
+    out.name = hourly.name
+    return out

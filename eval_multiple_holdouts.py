@@ -2,10 +2,11 @@ import pandas as pd
 import numpy as np
 import warnings
 warnings.filterwarnings('ignore')
+from config import data_path
 from feature_pipeline import load_v3_dataset, build_features_from_v3
 from train_classifier import train_classifier, walk_forward_eval, find_optimal_threshold, evaluate_on_test
 
-df = load_v3_dataset()
+df = load_v3_dataset(data_path())
 X, y, meta, cols = build_features_from_v3(df)
 
 print(f"Full X range: {X.index.min()} -> {X.index.max()}")

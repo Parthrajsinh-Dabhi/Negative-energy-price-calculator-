@@ -1,6 +1,9 @@
+"""Append model predictions to a local CSV so they can later be compared with actual prices."""
+
 import pandas as pd
-import os
 from pathlib import Path
+
+import config
 
 LOG_FILE = Path(__file__).parent / "prediction_log.csv"
 # TODO: Replace with proper DB if deploying to environment without persistent local storage (e.g., Streamlit Community Cloud)
@@ -11,12 +14,13 @@ def log_predictions(target_hours: pd.DatetimeIndex, probas: pd.Series, model_ver
     Log model predictions to a local CSV file.
     
     Args:
-        target_hours: DatetimeIndex of target hours being predicted
-        probas: Series of predicted probabilities (same index as target_hours)
+        target_hours: DatetimeIndex of the hours being PREDICTED (feature row t predicts hour t+1,
+            so pass the index of ``decision_engine.next_hour_proba``, not the feature-row index)
+        probas: Series of predicted probabilities (same order as target_hours)
         model_version: Model version identifier (e.g., saved_at timestamp or file mtime)
     """
-    prediction_date = pd.Timestamp.now(tz="Europe/Berlin").date()
-    prediction_timestamp = pd.Timestamp.now(tz="Europe/Berlin")
+    prediction_timestamp = config.now()
+    prediction_date = prediction_timestamp.date()
     
     # Create new rows
     new_rows = pd.DataFrame({

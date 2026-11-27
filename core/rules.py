@@ -1,0 +1,156 @@
+"""Legal and market rules used by the planning engine (Germany), with their sources.
+
+Everything here is a plain number or a small pure function so that the optimiser, the baselines
+and core/economics.py all apply the same rules. Rules are valid as of RULES_AS_OF; when the law
+changes, update the constants here and the citation in SOURCES.
+
+Rules implemented:
+- KWKG surcharge (Zuschlag) is paid only for steps whose day-ahead price is > 0 (KWKG §7(5)).
+- KWKG surcharge is capped per calendar year in full-load hours (KWKG §8(4) as amended 18.12.2025):
+  3300 h in 2026 falling by 200 h per year to 2500 h in 2030.
+- CO2 cost of natural gas: national ETS (nEHS / BEHG) for plants outside the EU ETS; in 2026 the
+  BEHG price corridor is 55-65 EUR/t and the auctions cleared at the top of the corridor (65 EUR/t).
+- Natural gas emission factor 0.201 t CO2 per MWh fuel (lower heating value Hi).
+- Working days: Monday-Friday excluding NATIONAL German public holidays (holidays.Germany()).
+  State holidays (e.g. Fronleichnam, Reformationstag, Allerheiligen) are NOT included, because a
+  site's federal state is not part of the site model.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+
+import holidays
+import pandas as pd
+
+from core.models import Fuel, GasBoiler, KWKGSubsidy
+from core.timegrid import TZ, local_dates
+
+RULES_AS_OF = "2026-11-27"
+
+# KWKG §8(4) as amended 18.12.2025: maximum subsidised full-load hours per calendar year.
+KWKG_HOURS_CAP: dict[int, int] = {2026: 3300, 2027: 3100, 2028: 2900, 2029: 2700, 2030: 2500}
+KWKG_HOURS_CAP_BEFORE_2026 = 3500  # wording before the amendment (applies to years < 2026)
+KWKG_HOURS_CAP_AFTER_2030 = 2500   # the 2030 value is kept for later years
+
+# BEHG (nEHS) 2026: auction corridor and the price at which the 2026 auctions cleared.
+NEHS_2026_CORRIDOR_EUR_T: tuple[float, float] = (55.0, 65.0)
+NEHS_2026_PRICE_EUR_T = 65.0
+
+# Natural gas, t CO2 per MWh fuel on lower heating value (Hi). Same default as models.Fuel.
+NATURAL_GAS_EF_T_PER_MWH = 0.201
+
+SOURCES: dict[str, str] = {
+    "kwkg_negative_prices": "KWKG §7(5): no surcharge for periods in which the day-ahead price is zero or negative; "
+                            "these periods do not count towards the annual full-load-hour cap.",
+    "kwkg_hours_cap": "KWKG §8(4) as amended 18.12.2025: surcharge for at most 3300 full-load hours per calendar "
+                      "year in 2026, 3100 (2027), 2900 (2028), 2700 (2029), 2500 (2030); previously 3500 h.",
+    "nehs_2026": "BEHG §10(2): 2026 auction corridor 55-65 EUR/t CO2; the 2026 auctions cleared at the top of the "
+                 "corridor, 65 EUR/t.",
+    "gas_emission_factor": "Natural gas 0.201 t CO2/MWh (Hi), i.e. about 55.8 t CO2/TJ: BEHG standard emission "
+                           "factor for Erdgas (EBeV 2030, Anlage 1) / UBA CO2 emission factors.",
+    "public_holidays": "National German public holidays via the python 'holidays' package (holidays.Germany()); "
+                       "state-only holidays are not included.",
+}
+
+_DE_HOLIDAYS = holidays.Germany()
+
+
+def annual_hours_cap(year: int, override: float | None = None) -> float:
+    """Maximum subsidised KWKG full-load hours for a calendar year.
+
+    `override` (e.g. from a plant's approval notice, KWKGSubsidy.annual_hours_cap) wins when given.
+    Years after 2030 keep the 2030 value; years before 2026 use the pre-amendment 3500 h.
+    """
+    if override is not None:
+        return float(override)
+    if year in KWKG_HOURS_CAP:
+        return float(KWKG_HOURS_CAP[year])
+    if year > max(KWKG_HOURS_CAP):
+        return float(KWKG_HOURS_CAP_AFTER_2030)
+    return float(KWKG_HOURS_CAP_BEFORE_2026)
+
+
+def subsidy_eligible(prices: pd.Series) -> pd.Series:
+    """Boolean per step: may the KWKG surcharge be paid? True only where the day-ahead price is > 0.
+
+    Missing prices are treated as not eligible (NaN > 0 is False).
+    """
+    return (prices > 0).astype(bool).rename("subsidy_eligible")
+
+
+def remaining_subsidised_hours(sub: KWKGSubsidy, year: int) -> float:
+    """Full-load hours of surcharge still available in `year` (cap minus hours used so far, >= 0).
+
+    A disabled subsidy has 0 remaining hours.
+    """
+    if not sub.enabled:
+        return 0.0
+    return max(0.0, annual_hours_cap(year, sub.annual_hours_cap) - sub.hours_used_ytd)
+
+
+def _as_date(day) -> dt.date:
+    """Local (Europe/Berlin) calendar date of a date, datetime or pd.Timestamp."""
+    if isinstance(day, pd.Timestamp):
+        return (day.tz_convert(TZ) if day.tz is not None else day).date()
+    if isinstance(day, dt.datetime):
+        return _as_date(pd.Timestamp(day))
+    if isinstance(day, dt.date):
+        return day
+    return pd.Timestamp(day).date()
+
+
+def subsidy_shadow_price(sub: KWKGSubsidy | None, today, expected_flh_per_day: float) -> tuple[float, str]:
+    """Opportunity cost (EUR/MWh_el) of using one subsidised MWh now instead of later this year.
+
+    remaining = cap - used; days_left = days until 31 Dec including today;
+    need = expected_flh_per_day * days_left. If remaining >= need the cap will not bind and the
+    value is 0. Otherwise the surcharge is scaled by the share of the need that cannot be covered:
+    surcharge_eur_mwh * (1 - remaining / need), clipped to [0, surcharge_eur_mwh].
+
+    Returns (value, one-sentence explanation for the UI).
+    """
+    if sub is None or not sub.enabled or sub.surcharge_ct_kwh <= 0:
+        return 0.0, "No KWKG surcharge applies, so there is no annual hours cap to ration."
+    day = _as_date(today)
+    surcharge = sub.surcharge_ct_kwh * 10.0  # ct/kWh -> EUR/MWh
+    remaining = remaining_subsidised_hours(sub, day.year)
+    days_left = (dt.date(day.year, 12, 31) - day).days + 1
+    need = max(0.0, expected_flh_per_day) * days_left
+    if remaining >= need:
+        return 0.0, (f"{remaining:,.0f} subsidised full-load hours remain for {day.year}, enough for the expected "
+                     f"{need:,.0f} h until 31 Dec, so the KWKG cap does not bind.")
+    value = min(surcharge, max(0.0, surcharge * (1.0 - remaining / need)))
+    return value, (f"Only {remaining:,.0f} of the expected {need:,.0f} subsidised full-load hours until 31 Dec "
+                   f"remain under the {annual_hours_cap(day.year, sub.annual_hours_cap):,.0f} h KWKG cap, so each "
+                   f"subsidised MWh now is valued {value:,.1f} EUR/MWh below the {surcharge:,.0f} EUR/MWh surcharge.")
+
+
+def co2_cost_eur_per_mwh_fuel(fuel: Fuel) -> float:
+    """CO2 cost per MWh of fuel (Hi): emission factor * CO2 price, or 0 if already in the gas price."""
+    if fuel.co2_included_in_gas_price:
+        return 0.0
+    return fuel.emission_factor_t_per_mwh * fuel.co2_price_eur_t
+
+
+def fuel_cost_eur_per_mwh(fuel: Fuel) -> float:
+    """All-in fuel cost per MWh fuel (Hi): gas price + CO2 cost."""
+    return fuel.gas_price_eur_mwh + co2_cost_eur_per_mwh_fuel(fuel)
+
+
+def boiler_heat_cost_eur_per_mwh_th(fuel: Fuel, boiler: GasBoiler) -> float:
+    """Cost of one MWh of heat from the gas boiler: (gas + CO2) / eta. This is what CHP heat is worth."""
+    return fuel_cost_eur_per_mwh(fuel) / boiler.eta
+
+
+def is_working_day(day) -> bool:
+    """Monday-Friday and not a national German public holiday (state holidays are not included)."""
+    d = _as_date(day)
+    return d.weekday() < 5 and d not in _DE_HOLIDAYS
+
+
+def working_day_mask(index: pd.DatetimeIndex) -> pd.Series:
+    """Boolean per step of a 15-minute index: does the step fall on a working day (local date)?"""
+    dates = local_dates(index)
+    flags = {d: is_working_day(d) for d in dates.unique()}
+    return pd.Series([flags[d] for d in dates], index=index, dtype=bool, name="working_day")

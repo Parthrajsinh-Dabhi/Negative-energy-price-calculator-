@@ -1,17 +1,19 @@
-import os
-from datetime import datetime, timedelta
+"""ENTSO-E Transparency Platform wrapper (needs an API key; the app falls back to Energy-Charts without one)."""
+
 from typing import Optional
 import pandas as pd
 from entsoe import EntsoePandasClient
+
+import config
 
 
 class EntsoeClient:
     DE_LU_ZONE = "10Y1001A1001A82H"
 
     def __init__(self, api_key: Optional[str] = None):
-        self.api_key = api_key or os.getenv("ENTSOE_API_KEY")
+        self.api_key = api_key or config.entsoe_api_key()
         if not self.api_key:
-            raise ValueError("ENTSOE_API_KEY required (env var or argument)")
+            raise ValueError("ENTSOE_API_KEY required (argument, env var or .streamlit/secrets.toml)")
         self.client = EntsoePandasClient(api_key=self.api_key)
 
     def fetch_day_ahead_prices(
@@ -120,6 +122,6 @@ class EntsoeClient:
 
 def get_default_date_range(days_back: int = 730) -> tuple[pd.Timestamp, pd.Timestamp]:
     """Default to ~2 years of data ending yesterday."""
-    end = pd.Timestamp.now(tz="Europe/Berlin").normalize() - pd.Timedelta(days=1)
+    end = config.now().normalize() - pd.Timedelta(days=1)
     start = end - pd.Timedelta(days=days_back)
     return start, end

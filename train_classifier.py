@@ -2,7 +2,6 @@ import json
 import joblib
 import numpy as np
 import pandas as pd
-from datetime import datetime
 from sklearn.model_selection import TimeSeriesSplit
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.metrics import (
@@ -11,6 +10,7 @@ from sklearn.metrics import (
     roc_auc_score, log_loss
 )
 import xgboost as xgb
+import config
 from feature_pipeline import prepare_training_data
 
 
@@ -209,14 +209,24 @@ def compute_prediction_drift(
     }
 
 
-def save_model(model, feature_cols: list, threshold: float, metrics: dict, path: str):
-    """Save model bundle with metadata."""
+def save_model(model, feature_cols: list, threshold: float, metrics: dict, path: str, *,
+               ttf_last: float | None = None, eua_last: float | None = None,
+               train_data_end: str | None = None):
+    """Save model bundle with metadata.
+
+    ``ttf_last`` (EUR/MWh) and ``eua_last`` (EUR/t) are the last commodity values in the training
+    data and ``train_data_end`` its last timestamp (ISO); stored so the app can show what the model
+    was trained on without reading the training CSV.
+    """
     bundle = {
         "model": model,
         "feature_cols": feature_cols,
         "threshold": threshold,
         "metrics": metrics,
-        "saved_at": datetime.now().isoformat(),
+        "saved_at": config.now().isoformat(),
+        "ttf_last": ttf_last,
+        "eua_last": eua_last,
+        "train_data_end": train_data_end,
     }
     joblib.dump(bundle, path)
 
