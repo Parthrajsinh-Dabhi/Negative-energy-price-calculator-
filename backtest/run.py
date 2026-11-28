@@ -97,6 +97,18 @@ CAVEATS: dict[str, tuple[str, str]] = {
         "midnight); flexible consumers start each day switched off.",
     ),
 }
+# CHP power is sold IN the day-ahead auction, so its schedule must be bid before the prices are known:
+# perfect knowledge of the day's prices is an upper bound there, not something real operation reaches.
+CAVEAT_HINDSIGHT_CHP = (
+    "Rückrechnung mit den veröffentlichten Börsenpreisen und voller Kenntnis der Preise des jeweiligen Tages. "
+    "Der BHKW-Strom wird aber in genau dieser Auktion verkauft: Der Fahrplan bzw. die Gebote müssen vor 12:00 Uhr "
+    "am Vortag stehen, also mit einer Preisprognose. Das Ergebnis ist daher eine Obergrenze; im echten Betrieb "
+    "bleibt ein Teil davon liegen (Prognosefehler, Ausgleich im Intraday-Handel).",
+    "Rückrechnung (backtest) on published prices with perfect knowledge of the day's prices. CHP power is sold "
+    "in that very auction, so the schedule or bids must be fixed before 12:00 the day before, i.e. on a price "
+    "forecast. The result is therefore an upper bound; real operation keeps only part of it (forecast errors, "
+    "intraday rebalancing).",
+)
 CAVEAT_CAPACITY = (
     "Leistungspreis: Die Jahreshöchstlast beginnt am ersten Tag und an jedem 1. Januar bei 0 kW und wird für Plan "
     "und üblichen Betrieb getrennt fortgeschrieben. Berechnet wird je Kalenderjahr einmal der Jahrespreis auf die "
@@ -663,7 +675,8 @@ def _kpis(site, per_day: pd.DataFrame) -> dict:
 
 
 def _caveats(site, d0: date, counts: dict, skipped: list[dict], uploaded_load: bool) -> list[dict]:
-    out = [_caveat(k, v) for k, v in CAVEATS.items()]
+    out = [_caveat(k, CAVEAT_HINDSIGHT_CHP if k == "hindsight" and isinstance(site, CHPSite) else v)
+           for k, v in CAVEATS.items()]
     if isinstance(site, ConsumerSite):
         if site.tariff.capacity_charge_eur_kw_year > 0:
             out.append(_caveat("capacity_charge", CAVEAT_CAPACITY))

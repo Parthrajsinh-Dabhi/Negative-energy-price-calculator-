@@ -85,4 +85,4 @@ Jahrespreis auf die Jahresspitze, anteilig für die gerechneten Tage des Jahres.
 - prices: Energy-Charts /price (bzn=DE-LU, day-ahead auction)
 - prices_license: CC BY 4.0, Bundesnetzagentur | SMARD.de via Energy-Charts
 
-Rechenzeit: 63,4 s (0,09 s / Tag)
+Rechenzeit: 63,0 s (0,09 s / Tag)

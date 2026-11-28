@@ -1,0 +1,8 @@
+{
+  "_hinweis": "Beispiel. Eigene Anlage: in der App unter Einrichtung 'Als Datei speichern' und die Datei hier ablegen (alerts/sites/<name>.json). Optional: alert_to, use_forecast, min_saving_eur, city.",
+  "_note": "Example. Your own site: in the app's setup use 'save to file' and put the file here (alerts/sites/<name>.json). Optional keys: alert_to, use_forecast, min_saving_eur, city.",
+  "label": "Beispiel: Zementmühle",
+  "sample": "cement_mill",
+  "use_forecast": true,
+  "min_saving_eur": 0
+}

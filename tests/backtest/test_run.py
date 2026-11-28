@@ -232,6 +232,17 @@ def test_chp_has_no_capacity_table_and_chp_kpis(fake_data):
     assert (res.per_day["shadow_price_eur_mwh"] >= 0).all()
 
 
+def test_hindsight_caveat_calls_chp_results_an_upper_bound(fake_data):
+    """CHP power is sold in the day-ahead auction itself, so perfect price knowledge is not reachable there;
+    a consumer on a spot tariff can plan on the published prices."""
+    chp = br.run_backtest(sample_sites()["chp_1mw"], "2026-01-12", "2026-01-13")
+    consumer = br.run_backtest(sample_sites()["cold_store"], "2026-01-12", "2026-01-13")
+    chp_text = next(c for c in chp.caveats if c["key"] == "hindsight")
+    consumer_text = next(c for c in consumer.caveats if c["key"] == "hindsight")
+    assert "upper bound" in chp_text["en"] and "Obergrenze" in chp_text["de"]
+    assert "achievable" in consumer_text["en"] and "upper bound" not in consumer_text["en"]
+
+
 # --------------------------------------------------------------------------------------
 # Data handling
 # --------------------------------------------------------------------------------------
