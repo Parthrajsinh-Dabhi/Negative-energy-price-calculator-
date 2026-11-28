@@ -1,7 +1,15 @@
 """Model bundle for the week-ahead price forecast: per lead bucket one XGBoost multi-quantile
 regressor (P10/P50/P90 of the hourly price, learned as (price - level) / scale of the last 7
 published days and converted back) and the P(negative) method chosen in training
-(isotonic-calibrated XGBoost classifier, or the probability read off the three quantiles).
+(calibrated XGBoost classifier, or the probability read off the three quantiles).
+
+Calibration (fitted on the validation period only, see forecast.train):
+- ``band``: split-conformal offsets on the relative scale, ``{"lo": d_lo, "hi": d_hi}``; served
+  P10 = P10_model - d_lo, P90 = P90_model + d_hi (asymmetric, so about 10% fall below P10 and 10%
+  above P90 on validation). Bundles without ``band`` serve the raw model quantiles.
+- ``prob_calibration``: map from the raw classifier probability to the served one
+  (``isotonic``: threshold arrays, ``platt``: sigmoid(a * logit(p) + b), ``temperature``: b = 0).
+  Bundles without it use the ``isotonic`` map.
 
 Boosters are stored as raw UBJSON bytes and isotonic maps as threshold arrays, so the saved file
 does not depend on pickled estimator classes.
@@ -79,8 +87,39 @@ def isotonic_map(raw_p: np.ndarray, iso: dict) -> np.ndarray:
     return np.interp(raw_p, iso["x"], iso["y"])
 
 
-def predict(bundle: dict, feats: pd.DataFrame) -> pd.DataFrame:
-    """P10/P50/P90 and prob_negative for feature rows (any mix of leads 1..7), same index as ``feats``."""
+def logit(p: np.ndarray, eps: float = 1e-6) -> np.ndarray:
+    p = np.clip(np.asarray(p, dtype=float), eps, 1 - eps)
+    return np.log(p / (1 - p))
+
+
+def apply_prob_calibration(raw_p: np.ndarray, cal: dict) -> np.ndarray:
+    """Served P(negative) from the raw classifier probability (see module docstring)."""
+    if cal["method"] == "isotonic":
+        return isotonic_map(raw_p, cal)
+    if cal["method"] in ("platt", "temperature"):
+        return 1.0 / (1.0 + np.exp(-(cal["a"] * logit(raw_p) + cal.get("b", 0.0))))
+    raise ValueError(f"unknown probability calibration {cal['method']!r}")
+
+
+def apply_band(q_rel: np.ndarray, band: dict | None) -> np.ndarray:
+    """Sorted relative quantile rows with the conformal offsets applied; P10 <= P50 <= P90 kept."""
+    q = sorted_quantiles(q_rel).copy()
+    if band:
+        q[:, 0] = np.minimum(q[:, 0] - band["lo"], q[:, 1])
+        q[:, 2] = np.maximum(q[:, 2] + band["hi"], q[:, 1])
+    return q
+
+
+def classifier_raw(part: dict, X: np.ndarray) -> np.ndarray:
+    """Raw classifier probability using the early-stopped number of trees (the booster file also
+    holds the rounds after the best iteration, which the calibration never saw)."""
+    trees = int(part.get("classifier_trees") or 0)
+    return _booster(part["classifier"]).inplace_predict(X, iteration_range=(0, trees))
+
+
+def predict(bundle: dict, feats: pd.DataFrame, *, calibrated: bool = True) -> pd.DataFrame:
+    """P10/P50/P90 and prob_negative for feature rows (any mix of leads 1..7), same index as ``feats``.
+    ``calibrated=False`` skips the band offsets and uses the plain isotonic map (diagnostics only)."""
     names = bundle["features"]
     out = pd.DataFrame(index=feats.index, columns=["p10", "p50", "p90", "prob_negative"], dtype=float)
     buckets = feats["lead"].map(bucket_of)
@@ -90,9 +129,11 @@ def predict(bundle: dict, feats: pd.DataFrame) -> pd.DataFrame:
             continue
         part = bundle["buckets"][name]
         X = feats.loc[rows, names].to_numpy(dtype=float)
-        q = from_relative(_booster(part["quantile"]).inplace_predict(X), feats.loc[rows])
+        q_rel = apply_band(_booster(part["quantile"]).inplace_predict(X), part.get("band") if calibrated else None)
+        q = from_relative(q_rel, feats.loc[rows])
         if part["prob_method"] == "classifier":
-            p = isotonic_map(_booster(part["classifier"]).inplace_predict(X), part["isotonic"])
+            cal = part.get("prob_calibration") if calibrated else None
+            p = apply_prob_calibration(classifier_raw(part, X), cal or {"method": "isotonic", **part["isotonic"]})
         else:
             p = prob_below(q)
         out.loc[rows, ["p10", "p50", "p90"]] = q

@@ -4,6 +4,8 @@
 today + 7 days (and at most 7 days after the last published day). ``lead_days`` = target day minus
 the last published day (1 = the next unpublished day). Hourly quantiles are forward-filled to the
 15-minute grid. Results are reused for 1 hour unless new prices were published in between.
+P10/P90 and prob_negative are served calibrated (conformal band offsets and probability map stored
+in the model bundle, fitted on the validation period; see forecast.model).
 """
 
 from __future__ import annotations
@@ -88,7 +90,10 @@ def week_ahead(now=None) -> pd.DataFrame:
     df = _to_quarter_hours(hourly)
     df.attrs = {"issued_at": now_utc.isoformat(), "last_published_day": lpd.isoformat(),
                 "source": "XGBoost quantile model on Open-Meteo weather forecasts and Energy-Charts prices",
-                "model_trained_at": _bundle().get("trained_at")}
+                "model_trained_at": _bundle().get("trained_at"),
+                # band offsets and P(negative) map fitted on this period (None = uncalibrated model)
+                "calibration_period": (_bundle().get("calibration_period")
+                                       if all("band" in p for p in _bundle()["buckets"].values()) else None)}
     _memo["forecast"] = {"lpd": lpd, "made": now_utc, "df": df}
     return _copy(df)
 

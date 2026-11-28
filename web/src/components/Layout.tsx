@@ -53,7 +53,7 @@ function RoleNav({ role }: { role: Role }) {
   const labels = t.nav[role];
   return (
     <nav aria-label={t.nav.main} className="border-t border-paper-line">
-      <ul className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 sm:px-6">
+      <ul className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden">
         {SCREENS.map((s) => (
           <li key={s} className={s === "setup" ? "ml-auto" : undefined}>
             <NavLink

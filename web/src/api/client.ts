@@ -8,6 +8,7 @@ import type {
   ApiErrorBody,
   BacktestJob,
   BacktestRequest,
+  BacktestResult,
   ForecastResponse,
   HealthResponse,
   LoadUploadResponse,
@@ -113,6 +114,13 @@ export const api = {
   startBacktest: (req: BacktestRequest, o?: RequestOptions) =>
     request<BacktestJob>("POST", "/backtest", { json: req }, o),
 
+  /**
+   * GET /api/backtest/sample/{id}: the back-calculation of a sample site (precomputed on the server). Answers
+   * with a job (poll it like any other) or directly with the result; `asJob` makes both a job.
+   */
+  sampleBacktest: (id: string, o?: RequestOptions) =>
+    request<BacktestJob | BacktestResult>("GET", `/backtest/sample/${encodeURIComponent(id)}`, undefined, o),
+
   /** GET /api/backtest/{id} */
   backtest: (id: string, o?: RequestOptions) =>
     request<BacktestJob>("GET", `/backtest/${encodeURIComponent(id)}`, undefined, o),
@@ -158,4 +166,10 @@ export async function waitForBacktest(
       });
     });
   }
+}
+
+/** A finished job from a bare result; a job is passed through. */
+export function asJob(x: BacktestJob | BacktestResult, id = "sample"): BacktestJob {
+  if ("status" in x) return x;
+  return { id, status: "done", progress: 1, result: x };
 }

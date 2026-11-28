@@ -79,6 +79,7 @@ def test_week_ahead_after_auction(world):
     assert (df.groupby(df["t"].dt.floor("h"))["p50"].nunique() == 1).all()  # hourly values forward-filled
     assert df.attrs["last_published_day"] == "2026-11-28"
     assert df.attrs["issued_at"] == AFTER_AUCTION.isoformat()
+    assert df.attrs["calibration_period"] is not None  # served with the validation-fitted band and map
     assert len(world.weather_calls) == len(LOCATIONS)
 
 

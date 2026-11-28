@@ -198,7 +198,8 @@ export function chpTypical(form: ChpForm, field: ChpNumField, refs: ReferencesRe
     case "boilerEtaPct":
       return 92;
     case "gasPrice":
-      return refs?.commodities.ttf ? Number(refs.commodities.ttf.value) : 45;
+      // bill price: wholesale (TTF) plus about 15 EUR/MWh grid fee and taxes after refunds
+      return refs?.commodities.ttf ? round(Number(refs.commodities.ttf.value) + 15, 0) : 60;
     case "co2Price": {
       const key = form.co2Scheme === "eu_ets" ? "eua" : "nehs";
       const ref = refs?.commodities[key];
@@ -257,7 +258,7 @@ export function validateChp(form: ChpForm, refs: ReferencesResponse | null, nowM
     const pkOk = c.positive("heatPeakKw", form.heatPeakKw);
     if (bOk && pkOk && (form.heatBaseKw ?? 0) > (form.heatPeakKw ?? 0)) c.error("heatBaseKw", "baseAbovePeak");
   }
-  const boilerOk = c.positive("boilerKw", form.boilerKw, true);
+  const boilerOk = c.positive("boilerKw", form.boilerKw);
   if (form.boilerEtaPct !== null) c.within("boilerEtaPct", form.boilerEtaPct, 60, 110, "%");
 
   const gasOk = c.positive("gasPrice", form.gasPrice, true);

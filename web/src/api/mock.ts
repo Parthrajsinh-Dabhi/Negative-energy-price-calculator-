@@ -74,6 +74,13 @@ async function route(method: string, path: string, body: unknown): Promise<unkno
         return prices;
       }
     }
+    const sample = p?.match(/^\/backtest\/sample\/([a-z0-9_]+)$/);
+    if (sample?.[1]) {
+      const samples = (await import("../fixtures/samples.json")).default as unknown as Record<string, { role: Role }>;
+      const entry = samples[sample[1]];
+      if (!entry) throw notFound(`GET ${p}`);
+      return backtestFixture(entry.role);
+    }
     const job = p?.match(/^\/backtest\/(consumer|chp)$/);
     if (job?.[1]) return backtestFixture(job[1] as Role);
   }

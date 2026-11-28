@@ -1,8 +1,8 @@
 """Train and evaluate the week-ahead price forecast: ``python -m forecast.train``.
 
 Needs the tables written by ``python -m forecast.collect``. Time split by TARGET day:
-- fit 2024-01 .. 2025-12, validation 2026-01 .. 2026-05 (early stopping, isotonic calibration,
-  choice of the P(negative) method), then the quantile models are refit on 2024-01 .. 2026-05;
+- fit 2024-01 .. 2025-12, validation 2026-01 .. 2026-05 (early stopping, conformal band offsets,
+  P(negative) calibration and method choice), then the quantile models are refit on 2024-01 .. 2026-05;
 - test 2026-06-01 .. 2026-11-26, touched once for ``reports/forecast_eval.md``.
 Writes ``forecast/models/price_quantiles.joblib``.
 """
@@ -87,43 +87,102 @@ def _isotonic(raw: np.ndarray, y: np.ndarray) -> dict:
     return {"x": iso.X_thresholds_.astype(float).tolist(), "y": iso.y_thresholds_.astype(float).tolist()}
 
 
-def _crossfit_isotonic(raw: np.ndarray, y: np.ndarray, groups: np.ndarray) -> np.ndarray:
-    """Out-of-sample calibrated probabilities: each group (month) mapped by isotonic fit on the others."""
+def conformal_band(q_rel: np.ndarray, r: np.ndarray, alpha: float = 0.1) -> dict:
+    """Split-conformal offsets on the relative scale from out-of-sample validation quantiles: the
+    smallest d_lo / d_hi with at most ``alpha`` of rows below P10 - d_lo / above P90 + d_hi
+    (finite-sample rank ceil((n + 1)(1 - alpha))). Offsets may be negative (band narrowed)."""
+    q = model.sorted_quantiles(q_rel)
+    r = np.asarray(r, dtype=float)
+    n = len(r)
+    k = min(n, int(np.ceil((n + 1) * (1 - alpha))))
+    lo = float(np.sort(q[:, 0] - r)[k - 1])
+    hi = float(np.sort(r - q[:, 2])[k - 1])
+    return {"lo": lo, "hi": hi, "alpha": alpha, "n": n}
+
+
+def _fit_platt(raw: np.ndarray, y: np.ndarray, *, bias: bool = True) -> dict:
+    """Logistic fit of y on logit(raw): ``platt`` (slope + intercept) or ``temperature`` (slope only)."""
+    z = model.logit(raw)
+
+    def nll(params):
+        a, b = params[0], (params[1] if bias else 0.0)
+        s = a * z + b
+        return float(np.mean(np.logaddexp(0.0, s) - y * s))
+
+    from scipy.optimize import minimize
+    res = minimize(nll, x0=[1.0, 0.0] if bias else [1.0], method="Nelder-Mead",
+                   options={"xatol": 1e-6, "fatol": 1e-10, "maxiter": 2000})
+    out = {"method": "platt" if bias else "temperature", "a": float(res.x[0])}
+    out["b"] = float(res.x[1]) if bias else 0.0
+    return out
+
+
+def fit_prob_calibration(method: str, raw: np.ndarray, y: np.ndarray) -> dict:
+    if method == "isotonic":
+        return {"method": "isotonic", **_isotonic(raw, y)}
+    if method in ("platt", "temperature"):
+        return _fit_platt(raw, y, bias=method == "platt")
+    raise ValueError(method)
+
+
+PROB_CALIBRATORS = ("isotonic", "platt", "temperature")
+
+
+def _crossfit(method: str, raw: np.ndarray, y: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    """Out-of-sample calibrated probabilities: each group (month) mapped by a fit on the others."""
     out = np.empty_like(raw, dtype=float)
     for g in np.unique(groups):
         rows = groups == g
-        out[rows] = model.isotonic_map(raw[rows], _isotonic(raw[~rows], y[~rows]))
+        out[rows] = model.apply_prob_calibration(raw[rows], fit_prob_calibration(method, raw[~rows], y[~rows]))
     return out
+
+
+def _band_stats(q_rel: np.ndarray, r: np.ndarray) -> dict:
+    q = model.sorted_quantiles(q_rel)
+    return {"below_p10": float(np.mean(r < q[:, 0])), "above_p90": float(np.mean(r > q[:, 2]))}
 
 
 def train_bucket(fit_df: pd.DataFrame, val_df: pd.DataFrame, *, max_trees: int = MAX_TREES,
                  early_stop: int = EARLY_STOP) -> tuple[dict, dict]:
-    """Bundle part for one lead bucket + selection diagnostics (validation Brier of both P(negative) methods)."""
+    """Bundle part for one lead bucket + selection diagnostics. Everything calibrated (band offsets,
+    probability map, choice of P(negative) method) is fitted on out-of-sample validation predictions
+    of the fit-period models; the quantile model is then refit on fit + validation."""
     names = features.feature_names()
     Xf, yf, rf = fit_df[names], fit_df["y"].to_numpy(), model.to_relative(fit_df["y"], fit_df)
     Xv, yv, rv = val_df[names], val_df["y"].to_numpy(), model.to_relative(val_df["y"], val_df)
     q_sel = model.quantile_regressor(max_trees, early_stopping_rounds=early_stop)
     q_sel.fit(Xf, rf, eval_set=[(Xv, rv)], verbose=False)
     best_q = int(q_sel.best_iteration) + 1
-    p_quant_val = model.prob_below(model.from_relative(q_sel.predict(Xv), val_df))
+    q_val = model.sorted_quantiles(q_sel.predict(Xv))
+    band = conformal_band(q_val, rv)
+    p_quant_val = model.prob_below(model.from_relative(model.apply_band(q_val, band), val_df))
 
     neg_f, neg_v = (yf < 0).astype(int), (yv < 0).astype(int)
     clf = model.negative_classifier(max_trees, early_stopping_rounds=early_stop, eval_metric="logloss")
     clf.fit(Xf, neg_f, eval_set=[(Xv, neg_v)], verbose=False)
     raw_v = clf.predict_proba(Xv)[:, 1]
     months = pd.to_datetime(pd.Series(val_df["target_date"])).dt.month.to_numpy()
-    p_clf_val = _crossfit_isotonic(raw_v, neg_v, months) if neg_v.any() else raw_v
-    brier = {"classifier": float(brier_score_loss(neg_v, p_clf_val)),
-             "quantiles": float(brier_score_loss(neg_v, p_quant_val))}
+    if neg_v.any() and not neg_v.all():
+        cal_brier = {m: float(brier_score_loss(neg_v, _crossfit(m, raw_v, neg_v, months))) for m in PROB_CALIBRATORS}
+    else:
+        cal_brier = {m: float(brier_score_loss(neg_v, raw_v)) for m in PROB_CALIBRATORS}
+    calibrator = min(cal_brier, key=cal_brier.get)
+    brier = {"classifier": cal_brier[calibrator], "quantiles": float(brier_score_loss(neg_v, p_quant_val))}
     method = min(brier, key=brier.get)
 
     final_q = model.quantile_regressor(max(1, int(round(best_q * REFIT_FACTOR))))
     final_q.fit(pd.concat([Xf, Xv]), np.concatenate([rf, rv]), verbose=False)
     part = {"quantile": model.booster_bytes(final_q), "prob_method": method,
             "classifier": model.booster_bytes(clf), "isotonic": _isotonic(raw_v, neg_v),
-            "quantile_trees": final_q.n_estimators, "classifier_trees": int(clf.best_iteration) + 1}
-    info = {"val_brier": brier, "method": method, "quantile_trees_selected": best_q,
-            "val_negative_rate": float(neg_v.mean()), "gain": _gain(final_q)}
+            "prob_calibration": fit_prob_calibration(calibrator, raw_v, neg_v), "band": band,
+            "quantile_trees": final_q.n_estimators, "quantile_trees_selected": best_q,
+            "classifier_trees": int(clf.best_iteration) + 1}
+    info = {"val_brier": brier, "method": method, "calibrator": calibrator, "calibrator_brier": cal_brier,
+            "val_brier_uncalibrated_quantiles": float(brier_score_loss(
+                neg_v, model.prob_below(model.from_relative(q_val, val_df)))),
+            "band": band, "val_band_before": _band_stats(q_val, rv),
+            "val_band_after": _band_stats(model.apply_band(q_val, band), rv),
+            "quantile_trees_selected": best_q, "val_negative_rate": float(neg_v.mean()), "gain": _gain(final_q)}
     return part, info
 
 
@@ -226,6 +285,14 @@ def reliability(p: np.ndarray, y: np.ndarray) -> list[dict]:
     return rows
 
 
+def uncalibrated(bundle: dict) -> dict:
+    """The bundle as served before the validation calibration (2026-11-28): raw model band and the
+    isotonic map applied to the classifier with all boosted rounds (including the 50 after the best one)."""
+    drop = ("band", "prob_calibration")
+    return {**bundle, "buckets": {k: {**{kk: vv for kk, vv in v.items() if kk not in drop}, "classifier_trees": 0}
+                                  for k, v in bundle["buckets"].items()}}
+
+
 def predict_test(bundle: dict, test: pd.DataFrame) -> pd.DataFrame:
     pred = model.predict(bundle, test)
     df = pd.concat([test, pred], axis=1)
@@ -250,6 +317,14 @@ def evaluate(df: pd.DataFrame) -> dict:
     res["reliability"] = {name: reliability(df.loc[df["lead"].isin(leads), "prob_negative"].to_numpy(),
                                             (df.loc[df["lead"].isin(leads), "y"] < 0).to_numpy().astype(float))
                           for name, leads in BUCKETS.items()}
+    months = pd.to_datetime(pd.Series(df["target_date"].to_numpy())).dt.strftime("%Y-%m").to_numpy()
+    res["months"] = {}
+    for mo in sorted(set(months)):
+        g = df[months == mo]
+        y = g["y"].to_numpy()
+        res["months"][mo] = {"n": int(len(g)), "mean_y": float(y.mean()), "mean_p50": float(g["p50"].mean()),
+                             "coverage": float(np.mean((y >= g["p10"]) & (y <= g["p90"]))),
+                             "below": float(np.mean(y < g["p10"])), "above": float(np.mean(y > g["p90"]))}
     return res
 
 
@@ -259,7 +334,9 @@ def _f(x: float, nd: int = 1) -> str:
     return "n/a" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x:.{nd}f}"
 
 
-def write_report(res: dict, infos: dict, bundle: dict, data_info: dict, path: Path = REPORT_PATH) -> None:
+def write_report(res: dict, infos: dict, bundle: dict, data_info: dict, path: Path = REPORT_PATH, *,
+                 before: dict | None = None) -> None:
+    """Markdown report; ``before`` = evaluate() of the uncalibrated bundle (before/after columns)."""
     B = res["buckets"]
     L = []
     a = L.append
@@ -299,8 +376,8 @@ def write_report(res: dict, infos: dict, bundle: dict, data_info: dict, path: Pa
     a("- Prices: Energy-Charts day-ahead history. Hourly targets; the same-hour lags use UTC hour offsets, so "
       "around DST changes \"same hour\" can be one wall-clock hour off.\n")
     a("## Data and split (by target day)\n")
-    a(f"- Fit {FIT[0]} .. {FIT[1]}; validation {VAL[0]} .. {VAL[1]} (early stopping, isotonic calibration, "
-      f"choice of P(negative) method); quantile models then refit on {FIT[0]} .. {VAL[1]} with "
+    a(f"- Fit {FIT[0]} .. {FIT[1]}; validation {VAL[0]} .. {VAL[1]} (early stopping, band offsets, probability "
+      f"calibration, choice of P(negative) method; see section 6); quantile models then refit on {FIT[0]} .. {VAL[1]} with "
       f"{REFIT_FACTOR}x the selected number of trees.")
     a(f"- **Test {TEST[0]} .. {TEST[1]}**, scored once. {data_info['test_rows']} target-hour x lead rows, "
       f"{data_info['test_days']} days, {data_info['test_negative_hours']} negative hours per lead "
@@ -316,45 +393,82 @@ def write_report(res: dict, infos: dict, bundle: dict, data_info: dict, path: Pa
         lo, hi, share = m["mae_gain_vs_last_week_ci"]
         a(f"| {name} | {m['n']} | **{_f(m['mae_p50'])}** | {_f(m['mae_last_week'])} | "
           f"{_f(m['mae_last_published_day'])} | {_f(lo)} .. {_f(hi)} | {100 * share:.0f}% |")
+    nb = before is not None
+    bB = before["buckets"] if nb else {}
+
+    def pct(m, key, nd=1):
+        return f"{100 * m[key]:.{nd}f}%" if m else "n/a"
+
+    def cell(r):
+        return f"{r['n']} | {r['mean_p']:.3f} | {r['observed']:.3f}" if r else "0 | - | -"
+
     a("\nPer lead day:\n")
-    a("| L | MAE P50 | MAE last week | MAE last published day | P10-P90 coverage |")
-    a("|---|---|---|---|---|")
+    a("| L | MAE P50 | MAE last week | MAE last published day | P10-P90 coverage before calibration | P10-P90 coverage |")
+    a("|---|---|---|---|---|---|")
     for lead, m in res["leads"].items():
+        mb = before["leads"][lead] if nb else None
         a(f"| {lead} | {_f(m['mae_p50'])} | {_f(m['mae_last_week'])} | {_f(m['mae_last_published_day'])} | "
-          f"{100 * m['coverage_p10_p90']:.0f}% |")
+          f"{pct(mb, 'coverage_p10_p90', 0)} | {100 * m['coverage_p10_p90']:.0f}% |")
     a("\n## 2. Uncertainty band (test)\n")
-    a("| lead | P10-P90 coverage (target 80%) | below P10 (target 10%) | above P90 (target 10%) | pinball P10 | pinball P50 | pinball P90 | mean pinball |")
-    a("|---|---|---|---|---|---|---|---|")
+    a("*Before calibration* = the model as served until 2026-11-27 (raw quantile band). *After* = with the "
+      "validation-fitted conformal offsets (section 6). P50 is unchanged, so its pinball loss is the same.\n")
+    a("| lead | P10-P90 coverage (target 80%): before calibration | after | below P10 (target 10%): before | after | "
+      "above P90 (target 10%): before | after | pinball P10 before / after | pinball P90 before / after | "
+      "mean pinball before / after |")
+    a("|---|---|---|---|---|---|---|---|---|---|")
     for name, m in B.items():
-        pb = m["pinball"]
-        a(f"| {name} | {100 * m['coverage_p10_p90']:.1f}% | {100 * m['below_p10']:.1f}% | {100 * m['above_p90']:.1f}% | "
-          f"{_f(pb['0.1'], 2)} | {_f(pb['0.5'], 2)} | {_f(pb['0.9'], 2)} | {_f(m['pinball_mean'], 2)} |")
+        mb, pb = bB.get(name), m["pinball"]
+        pbb = mb["pinball"] if mb else None
+        a(f"| {name} | {pct(mb, 'coverage_p10_p90')} | **{100 * m['coverage_p10_p90']:.1f}%** | {pct(mb, 'below_p10')} | "
+          f"{100 * m['below_p10']:.1f}% | {pct(mb, 'above_p90')} | {100 * m['above_p90']:.1f}% | "
+          f"{_f(pbb['0.1'], 2) if pbb else 'n/a'} / {_f(pb['0.1'], 2)} | {_f(pbb['0.9'], 2) if pbb else 'n/a'} / "
+          f"{_f(pb['0.9'], 2)} | {_f(mb['pinball_mean'], 2) if mb else 'n/a'} / {_f(m['pinball_mean'], 2)} |")
+    if res.get("months"):
+        a("\nBy test month (all leads; before = uncalibrated band):\n")
+        a("| month | rows | mean price | mean P50 | P10-P90 coverage before | after | below P10 after | above P90 after |")
+        a("|---|---|---|---|---|---|---|---|")
+        for mo, m in res["months"].items():
+            mb = before["months"].get(mo) if nb and before.get("months") else None
+            a(f"| {mo} | {m['n']} | {_f(m['mean_y'])} | {_f(m['mean_p50'])} | {pct(mb, 'coverage', 0)} | "
+              f"{100 * m['coverage']:.0f}% | {100 * m['below']:.0f}% | {100 * m['above']:.0f}% |")
     a("\n## 3. Negative hours (test)\n")
-    a("Choice of the served P(negative) per bucket, made on the **validation** period by Brier score "
-      "(classifier probabilities cross-fitted month by month so the isotonic map never sees the month it scores):\n")
-    a("| lead | val. negative share | val. Brier classifier+isotonic | val. Brier from quantiles | served |")
-    a("|---|---|---|---|---|")
+    a("Choice of the served P(negative) per bucket, made on the **validation** period by Brier score. "
+      "Classifier probabilities are calibrated with isotonic regression, Platt scaling or temperature scaling, "
+      "each cross-fitted month by month (the map never sees the month it scores); the best calibrator then "
+      "competes with the probability read off the calibrated quantiles:\n")
+    a("| lead | val. negative share | val. Brier isotonic | val. Brier Platt | val. Brier temperature | "
+      "val. Brier from quantiles | served |")
+    a("|---|---|---|---|---|---|---|")
     for name, info in infos.items():
-        a(f"| {name} | {100 * info['val_negative_rate']:.1f}% | {_f(info['val_brier']['classifier'], 4)} | "
-          f"{_f(info['val_brier']['quantiles'], 4)} | {info['method']} |")
+        cb = info.get("calibrator_brier", {})
+        served = info["method"]
+        if info["method"] == "classifier" and info.get("calibrator"):
+            served += f" + {info['calibrator']}"
+        a(f"| {name} | {100 * info['val_negative_rate']:.1f}% | {_f(cb.get('isotonic'), 4)} | {_f(cb.get('platt'), 4)} | "
+          f"{_f(cb.get('temperature'), 4)} | {_f(info['val_brier']['quantiles'], 4)} | {served} |")
     a("\nTest scores. PR-AUC = average precision (step-wise). Baselines are 0/1 indicators "
       "(\"negative last week at this hour\", \"negative on the last published day at this hour\").\n")
-    a("| lead | negative hours | PR-AUC served | Brier served | PR-AUC classifier | Brier classifier | PR-AUC quantiles | Brier quantiles | PR-AUC last week | Brier last week | PR-AUC last published day | Brier last published day |")
+    a("| lead | negative hours | PR-AUC served: before calibration | after | Brier served: before | after | "
+      "PR-AUC quantiles | Brier quantiles | PR-AUC last week | Brier last week | PR-AUC last published day | "
+      "Brier last published day |")
     a("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for name, m in B.items():
-        n = m["negative"]
-        a(f"| {name} | {m['negative_hours']} | **{_f(n['served']['pr_auc'], 3)}** | {_f(n['served']['brier'], 4)} | "
-          f"{_f(n['classifier']['pr_auc'], 3)} | {_f(n['classifier']['brier'], 4)} | {_f(n['quantiles']['pr_auc'], 3)} | "
-          f"{_f(n['quantiles']['brier'], 4)} | {_f(n['last_week_negative']['pr_auc'], 3)} | "
-          f"{_f(n['last_week_negative']['brier'], 4)} | {_f(n['last_published_day_negative']['pr_auc'], 3)} | "
-          f"{_f(n['last_published_day_negative']['brier'], 4)} |")
+        n, nbf = m["negative"], (bB[name]["negative"] if nb else None)
+        a(f"| {name} | {m['negative_hours']} | {_f(nbf['served']['pr_auc'], 3) if nbf else 'n/a'} | "
+          f"**{_f(n['served']['pr_auc'], 3)}** | {_f(nbf['served']['brier'], 4) if nbf else 'n/a'} | "
+          f"**{_f(n['served']['brier'], 4)}** | {_f(n['quantiles']['pr_auc'], 3)} | {_f(n['quantiles']['brier'], 4)} | "
+          f"{_f(n['last_week_negative']['pr_auc'], 3)} | {_f(n['last_week_negative']['brier'], 4)} | "
+          f"{_f(n['last_published_day_negative']['pr_auc'], 3)} | {_f(n['last_published_day_negative']['brier'], 4)} |")
     a("\nReliability of the served P(negative) on test:\n")
-    a("| lead | predicted bin | hours | mean predicted | observed negative share |")
-    a("|---|---|---|---|---|")
+    a("| lead | predicted bin | before calibration: hours | mean predicted | observed negative share | after: hours | "
+      "mean predicted | observed negative share |")
+    a("|---|---|---|---|---|---|---|---|")
     for name, rows in res["reliability"].items():
-        for r in rows:
-            a(f"| {name} | [{r['lo']:.1f}, {r['hi']:.1f}{']' if r['hi'] == 1.0 else ')'} | {r['n']} | "
-              f"{r['mean_p']:.3f} | {r['observed']:.3f} |")
+        rb = {r["lo"]: r for r in (before["reliability"][name] if nb else [])}
+        ra = {r["lo"]: r for r in rows}
+        for lo, hi in zip(PROB_BINS[:-1], PROB_BINS[1:]):
+            if lo in rb or lo in ra:
+                a(f"| {name} | [{lo:.1f}, {hi:.1f}{']' if hi == 1.0 else ')'} | {cell(rb.get(lo))} | {cell(ra.get(lo))} |")
     a("\n## 4. Does it pick the right hours? (test)\n")
     a("Cheapest 4-hour block of each target day chosen from the forecast, from last week's prices, or from the last "
       "published day's prices; regret = actual mean price of the chosen block minus the actual cheapest block "
@@ -369,8 +483,42 @@ def write_report(res: dict, infos: dict, bundle: dict, data_info: dict, path: Pa
     for name, info in infos.items():
         top = ", ".join(f"{k} {100 * v:.0f}%" for k, v in list(info["gain"].items())[:8])
         a(f"- {name}: {top}")
+    if any("band" in i for i in infos.values()):
+        a("\n## 6. Calibration (fitted on validation only)\n")
+        a(f"Both corrections are fitted on out-of-sample predictions for the validation period {VAL[0]} .. {VAL[1]} "
+          "made by the models trained on the fit period only (the same models that chose the number of trees). "
+          "The test period played no part. They are stored in the model bundle and applied by "
+          "`forecast.model.predict`, so the live service (`forecast.service.week_ahead`) serves the calibrated "
+          "values.\n")
+        a("- **Band: split-conformal, asymmetric, per lead bucket, on the relative scale.** With r = (price - "
+          "level) / scale and the model's relative quantiles q10, q90: d_lo = the ceil((n+1) x 0.9)-th smallest "
+          "of (q10 - r), d_hi = the same of (r - q90). Served P10 = (q10 - d_lo) x scale + level, P90 = (q90 + "
+          "d_hi) x scale + level, so the widening grows with the recent price volatility. P50 is untouched.")
+        a("- **P(negative): recalibration of the classifier.** Candidates isotonic regression, Platt scaling "
+          "(sigmoid(a logit p + b)) and temperature scaling (sigmoid(a logit p)), scored by month-wise "
+          "cross-fitted Brier on validation (section 3); the winner is refit on all validation rows. "
+          "Chosen: " + ", ".join(f"{k} {i.get('calibrator', 'isotonic')}" for k, i in infos.items()) + ". "
+          "Without an intercept, temperature scaling does not chase the very different negative-hour share of "
+          "single months (January 2026 0.5% of hours, April 17%); a < 1 softens the classifier.")
+        a("- The served classifier now also uses exactly the early-stopped number of trees. Before, it used all "
+          "boosted rounds (50 more than the best iteration) while its isotonic map had been fitted on the "
+          "early-stopped output - a mismatch that made the probabilities more extreme than calibrated.\n")
+        a("| lead | val. rows | val. below P10 before | val. above P90 before | d_lo (rel.) | d_hi (rel.) | "
+          "val. below P10 after | val. above P90 after | probability map |")
+        a("|---|---|---|---|---|---|---|---|---|")
+        for name, info in infos.items():
+            band, vb, va = info["band"], info["val_band_before"], info["val_band_after"]
+            cal = bundle["buckets"][name].get("prob_calibration", {})
+            desc = cal.get("method", "isotonic")
+            if desc in ("platt", "temperature"):
+                desc += f" a = {cal['a']:.3f}" + (f", b = {cal['b']:.3f}" if desc == "platt" else "")
+            a(f"| {name} | {band['n']} | {100 * vb['below_p10']:.1f}% | {100 * vb['above_p90']:.1f}% | "
+              f"{band['lo']:.3f} | {band['hi']:.3f} | {100 * va['below_p10']:.1f}% | {100 * va['above_p90']:.1f}% | "
+              f"{desc} |")
+        a("\nThe validation shares after calibration are in-sample by construction (about 10% each); the test "
+          "tables above are the honest check.")
     a("\n## Conclusions\n")
-    for line in conclusions(res, infos):
+    for line in conclusions(res, infos, before):
         a(f"- {line}")
     a("\n## Limitations\n")
     for line in LIMITATIONS:
@@ -379,7 +527,7 @@ def write_report(res: dict, infos: dict, bundle: dict, data_info: dict, path: Pa
     path.write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
-def conclusions(res: dict, infos: dict) -> list[str]:
+def conclusions(res: dict, infos: dict, before: dict | None = None) -> list[str]:
     B = res["buckets"]
     out = []
     for name, m in B.items():
@@ -390,13 +538,33 @@ def conclusions(res: dict, infos: dict) -> list[str]:
         out.append(f"{name}: P50 MAE {m['mae_p50']:.1f} EUR/MWh is {verdict} the better naive baseline "
                    f"({best_base:.1f}) by {gain:.0f}%; vs last week the MAE gain is {lo:.1f} .. {hi:.1f} EUR/MWh (95%).")
     cov = {k: 100 * m["coverage_p10_p90"] for k, m in B.items()}
-    out.append("P10-P90 coverage " + ", ".join(f"{k} {v:.0f}%" for k, v in cov.items())
+    was = ""
+    if before is not None:
+        was = " (before calibration " + ", ".join(f"{100 * m['coverage_p10_p90']:.0f}%"
+                                                   for m in before["buckets"].values()) + ")"
+    out.append("P10-P90 coverage " + ", ".join(f"{k} {v:.0f}%" for k, v in cov.items()) + was
                + " against a target of 80%" + (": the band is honest." if all(70 <= v <= 90 for v in cov.values())
                                               else ": the band is miscalibrated where it leaves 70-90%."))
+    months = res.get("months") or {}
+    if months:
+        lo_m = min(months, key=lambda mo: months[mo]["coverage"])
+        hi_m = max(months, key=lambda mo: months[mo]["coverage"])
+        above = 100 * np.mean([m["above_p90"] for m in B.values()])
+        out.append(f"The remaining shortfall is mostly one-sided (on average {above:.0f}% of hours above P90 vs about "
+                   f"10% below P10) and concentrated in autumn: coverage by month runs from "
+                   f"{100 * months[hi_m]['coverage']:.0f}% ({hi_m}) down to {100 * months[lo_m]['coverage']:.0f}% "
+                   f"({lo_m}), when the price level rose faster than any 7-day level/scale can follow. A band "
+                   "calibrated on January-May cannot anticipate that; widening it further on test data would "
+                   "be fitting on the test set.")
     neg = {k: m["negative"] for k, m in B.items()}
     out.append("Negative hours: served PR-AUC " + ", ".join(f"{k} {v['served']['pr_auc']:.2f}" for k, v in neg.items())
                + " vs last-week indicator " + ", ".join(f"{v['last_week_negative']['pr_auc']:.2f}" for v in neg.values())
-               + ". Served method per bucket: " + ", ".join(f"{k} {i['method']}" for k, i in infos.items()) + ".")
+               + ". Served method per bucket: " + ", ".join(
+                   f"{k} {i['method']}" + (f" + {i['calibrator']}" if i["method"] == "classifier" and i.get("calibrator")
+                                           else "") for k, i in infos.items()) + "."
+               + ("" if before is None else " Brier before / after calibration: " + ", ".join(
+                   f"{k} {before['buckets'][k]['negative']['served']['brier']:.4f} / {v['served']['brier']:.4f}"
+                   for k, v in neg.items()) + "."))
     out.append("Skill falls with lead time as weather forecasts lose skill; beyond about D+4 the forecast mostly "
                "says \"windy or sunny week vs calm week\" and the weekly shape, which is what the Week screen shows.")
     return out
@@ -413,8 +581,13 @@ LIMITATIONS = [
     "use the freshest-run archive (optimistic) and appear only in training.",
     "Quantiles are hourly; the service forward-fills them to 15 minutes, so intra-hour shape (15-minute ramps since "
     "Oct 2025) is not forecast.",
-    "Validation (Jan-May 2026) chose the P(negative) method and the number of trees; the test period was not used "
-    "for any choice.",
+    "Validation (Jan-May 2026) chose the P(negative) method, the number of trees, the band offsets and the "
+    "probability map; the test period was not used for any choice. The offsets are measured on the fit-period "
+    "models but applied to the quantile models refit on fit + validation (about 20% more data; the test band above is "
+    "scored with exactly that refit model); early stopping also looked at the validation period, a small optimism.",
+    "The conformal band is static: it is fitted once and does not react to a level shift such as autumn 2026. "
+    "An adaptive version (widening the offsets while recent logged actuals fall outside the band, from "
+    "reports/forecast_log.csv) would follow such shifts within days; it is not built yet.",
 ]
 
 
@@ -425,6 +598,7 @@ def main() -> None:
     test = split(data, TEST)
     df = predict_test(bundle, test)
     res = evaluate(df)
+    before = evaluate(predict_test(uncalibrated(bundle), test))
     train_rows = split(data, (FIT[0], VAL[1]))
     one_lead = test[test["lead"] == 1]
     data_info = {"train_rows": len(train_rows), "test_rows": len(test), "test_days": int(one_lead["target_date"].nunique()),
@@ -432,10 +606,12 @@ def main() -> None:
                  "test_negative_share": float((one_lead["y"] < 0).mean())}
     bundle["test_summary"] = {k: {"mae_p50": m["mae_p50"], "mae_last_week": m["mae_last_week"],
                                   "coverage_p10_p90": m["coverage_p10_p90"],
-                                  "pr_auc_negative": m["negative"]["served"]["pr_auc"]}
+                                  "pr_auc_negative": m["negative"]["served"]["pr_auc"],
+                                  "brier_negative": m["negative"]["served"]["brier"],
+                                  "coverage_p10_p90_uncalibrated": before["buckets"][k]["coverage_p10_p90"]}
                               for k, m in res["buckets"].items()}
     model.save(bundle)
-    write_report(res, infos, bundle, data_info)
+    write_report(res, infos, bundle, data_info, before=before)
     size_mb = model.MODEL_PATH.stat().st_size / 1e6
     print(f"model {model.MODEL_PATH} ({size_mb:.1f} MB); report {REPORT_PATH}")
     for k, m in res["buckets"].items():

@@ -299,9 +299,10 @@ function assetToModel(a: AssetForm): BufferedLoad {
   };
 }
 
-/** Engine site from a valid form (call validateConsumer first). */
+/** Engine site from a valid form (call validateConsumer first). Empty optional fields take the typical value. */
 export function consumerToSite(form: ConsumerForm): ConsumerSite {
-  const spotPct = form.spotSharePct ?? 100;
+  const typ = (field: ConsumerNumField): number => form[field] ?? CONSUMER_TYPICAL[field] ?? 0;
+  const spotPct = typ("spotSharePct");
   const months: Record<string, Hours[]> = {};
   for (const m of form.hlMonths) months[String(m)] = [win(form.hlFrom, form.hlTo)];
   const base = form.baseNightKw ?? 0;
@@ -312,10 +313,10 @@ export function consumerToSite(form: ConsumerForm): ConsumerSite {
     state: form.state || null,
     tariff: {
       spot_share: spotPct / 100,
-      fixed_price_eur_mwh: spotPct < 100 ? (form.fixedPrice ?? 0) : 0,
-      grid_energy_charge_eur_mwh: form.gridFee ?? 0,
-      levies_eur_mwh: form.levies ?? 0,
-      capacity_charge_eur_kw_year: form.capacityCharge ?? 0,
+      fixed_price_eur_mwh: spotPct < 100 ? typ("fixedPrice") : 0,
+      grid_energy_charge_eur_mwh: typ("gridFee"),
+      levies_eur_mwh: typ("levies"),
+      capacity_charge_eur_kw_year: typ("capacityCharge"),
       current_annual_peak_kw: form.currentPeakKw ?? 0,
       high_load_windows: form.hlEnabled ? { windows_by_month: months, max_import_kw: form.hlMaxKw ?? 0 } : null,
     },
