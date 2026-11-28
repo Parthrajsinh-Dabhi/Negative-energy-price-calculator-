@@ -11,6 +11,7 @@ import {
   blockReasonHours,
   col,
   explainCol,
+  blockName,
   planAssets,
   reasonsFor,
   usualWindows,
@@ -79,7 +80,7 @@ function BlockDetail({ plan, block }: { plan: PlanResponse; block: PlanBlock }) 
 export function BlocksList({ plan, site }: { plan: PlanResponse; site: Site | null }) {
   const { t, f } = useI18n();
   const [open, setOpen] = useState<number | null>(null);
-  const multi = planAssets(plan, site).length > 1;
+  const multi = planAssets(plan, site, t.lang.code).length > 1 || new Set(plan.answer.blocks.map((b) => b.asset_id)).size > 1;
   const chp = plan.role === "chp";
   const blocks = plan.answer.blocks;
   return (
@@ -97,7 +98,7 @@ export function BlocksList({ plan, site }: { plan: PlanResponse; site: Site | nu
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                 <div className="min-w-0">
                   <p className="font-semibold text-ink">
-                    {multi && <span className="text-ink-soft">{b.asset_name} · </span>}
+                    {multi && <span className="text-ink-soft">{blockName(b, t.lang.code)} · </span>}
                     {f.weekday(b.start, "short")} {windowPhrase(b, t, f)}
                     {blockIsForecast(plan, b) && (
                       <span className="ml-2 rounded bg-warn-soft px-1.5 py-0.5 text-xs font-semibold text-warn">{t.blocks.forecast}</span>
@@ -106,6 +107,9 @@ export function BlocksList({ plan, site }: { plan: PlanResponse; site: Site | nu
                   <p className="mt-0.5 text-sm text-ink-muted">
                     {usual.length ? t.blocks.usualWas(t.list(usual.map((w) => windowPhrase(w, t, f)))) : t.blocks.usualNone}
                   </p>
+                  {(t.lang.code === "de" ? b.reason_de : b.reason_en) && (
+                    <p className="mt-0.5 text-sm text-ink-soft">{t.lang.code === "de" ? b.reason_de : b.reason_en}</p>
+                  )}
                 </div>
                 <Button variant="ghost" className="min-h-0 px-2 py-1" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : i)}>
                   {isOpen ? t.common.hide : t.common.why}

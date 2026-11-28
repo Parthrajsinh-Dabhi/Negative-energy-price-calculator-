@@ -193,7 +193,7 @@ export function buildTimeline(plan: PlanResponse, site: Site | null, t: Dict, f:
     if (hasEboiler) lane("eboiler", t.timeline.eboiler, "eboiler__p_kw", s?.eboiler?.p_max_kw);
   } else {
     const consumerSite = site?.role === "consumer" ? site : null;
-    for (const a of planAssets(plan, site)) {
+    for (const a of planAssets(plan, site, t.lang.code)) {
       const model = consumerSite?.assets.find((x) => x.id === a.id);
       panels.push({
         key: `lane_${a.id}`,
@@ -215,7 +215,7 @@ export function buildTimeline(plan: PlanResponse, site: Site | null, t: Dict, f:
     if (lines && pair[0]) pair[0].markLine = lines;
     panels.push({ key: "storage", title: t.timeline.storage, unit: "kWh", height: 120, yMin: 0, series: pair });
   } else {
-    for (const a of planAssets(plan, site)) {
+    for (const a of planAssets(plan, site, t.lang.code)) {
       const g = findGuarantee(plan, "buffer_within", a.id);
       const unit = typeof g?.params.unit === "string" ? g.params.unit : "";
       const title = `${a.name} · ${t.timeline.level}`;

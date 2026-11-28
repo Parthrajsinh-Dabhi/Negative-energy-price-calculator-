@@ -82,6 +82,41 @@ def test_chp_state_carries_store_on_off_and_subsidised_hours(fake_data, recorder
         used_plan + plans[days[-1]]["result"].schedule["subsidised_kw"].sum() * DT_H / p_el_max)
 
 
+def test_subsidised_hours_never_exceed_the_annual_kwkg_cap(fake_data):
+    # Cap of 10 h: reached on the first day; afterwards no hours are left. The optimiser marks every
+    # eligible kWh as subsidised when the budget is 0, so the backtest must cut that back.
+    site = sample_sites()["chp_1mw"]
+    site.subsidy.annual_hours_cap = 10.0
+    res = br.run_backtest(site, "2026-01-12", "2026-01-15")
+    assert res.totals["days_run"] == 3
+    assert res.kpis["subsidised_hours_plan"] <= 10.0 + TOL
+    assert res.kpis["subsidised_hours_usual"] <= 10.0 + TOL
+    assert res.totals["subsidy_capped_days"] >= 1
+    rate = site.subsidy.surcharge_ct_kwh * 10.0  # EUR/MWh
+    pd_ = res.per_day
+    for who in ("plan", "base"):
+        paid_eur = -pd_[f"{who}_cost_subsidy"].sum()
+        assert paid_eur == pytest.approx(pd_[f"{who}_subsidised_full_load_hours"].sum() * site.chp.p_el_max_kw
+                                         / 1000 * rate, rel=1e-6)
+        assert paid_eur <= 10.0 * site.chp.p_el_max_kw / 1000 * rate + TOL
+
+
+def test_cap_subsidised_cuts_in_time_order():
+    site = sample_sites()["chp_1mw"]
+    site.subsidy.annual_hours_cap = 100.0
+    site.subsidy.hours_used_ytd = 99.5  # 0.5 h * 1,000 kW = 500 kWh left
+    idx = day_index(date(2026, 3, 2), days=1)
+    sch = pd.DataFrame({"subsidised_kw": 1000.0}, index=idx)
+    out, cut = br._cap_subsidised(site, sch)
+    assert cut
+    assert out["subsidised_kw"].iloc[:2].tolist() == [1000.0, 1000.0]
+    assert out["subsidised_kw"].iloc[2:].sum() == 0.0
+    assert sch["subsidised_kw"].sum() == 1000.0 * len(idx)  # input not modified
+    site.subsidy.hours_used_ytd = 0.0
+    same, cut = br._cap_subsidised(site, sch)
+    assert not cut and same is sch
+
+
 @pytest.mark.parametrize("site_id", ["cold_store", "chp_1mw"])
 def test_plan_end_targets_are_the_baselines_end_levels_of_the_same_day(fake_data, recorder, site_id):
     site = sample_sites()[site_id]

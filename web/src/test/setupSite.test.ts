@@ -36,7 +36,7 @@ const MODEL = {
   ],
   HighLoadWindows: ["windows_by_month", "max_import_kw"],
   BufferedLoad: [
-    "id", "name", "kind", "p_max_kw", "p_min_kw", "modulating", "buffer_unit", "fill_per_kwh", "drain_per_h",
+    "id", "name", "name_de", "kind", "p_max_kw", "p_min_kw", "modulating", "buffer_unit", "fill_per_kwh", "drain_per_h",
     "drain_daily_profile", "level_start", "level_min", "level_max", "min_on_steps", "min_off_steps",
     "max_starts_per_day", "available_windows", "start_cost_eur", "baseline_mode", "baseline_hours",
     "thermostat_on_below", "thermostat_off_above",
@@ -62,7 +62,10 @@ const MODEL = {
     "co2_included_in_gas_price", "emission_factor_t_per_mwh",
   ],
   KWKGSubsidy: ["enabled", "surcharge_ct_kwh", "applies_to", "annual_hours_cap", "hours_used_ytd"],
-  PowerMarketing: ["mode", "marketing_fee_eur_mwh", "site_load_kw", "purchase_price_eur_mwh"],
+  PowerMarketing: [
+    "mode", "marketing_fee_eur_mwh", "site_load_kw", "metering", "purchase_price_mode", "purchase_price_eur_mwh",
+    "purchase_adder_eur_mwh",
+  ],
 };
 
 const keys = (o: object) => Object.keys(o).sort();
@@ -206,6 +209,7 @@ describe("energy-manager setup", () => {
     checkConsumer(back);
     expect(back.tariff).toEqual(site.tariff);
     expect(back.assets.map((a) => a.id)).toEqual(site.assets.map((a) => a.id));
+    expect(back.assets.map((a) => a.name_de)).toEqual(site.assets.map((a) => a.name_de ?? null));
     for (const [i, a] of back.assets.entries()) {
       const s = site.assets[i]!;
       expect(a.p_max_kw).toBe(s.p_max_kw);
@@ -301,7 +305,24 @@ describe("CHP setup", () => {
     expect(site.subsidy).toBeNull();
     expect(site.fuel.co2_included_in_gas_price).toBe(true);
     expect(site.fuel.co2_price_eur_t).toBe(0);
-    expect(site.marketing).toEqual({ mode: "self_consumption", marketing_fee_eur_mwh: 3, site_load_kw: 1500, purchase_price_eur_mwh: 180 });
+    expect(site.marketing).toEqual({
+      mode: "self_consumption",
+      marketing_fee_eur_mwh: 3,
+      site_load_kw: 1500,
+      metering: "net",
+      purchase_price_mode: "fixed",
+      purchase_price_eur_mwh: 220,
+      purchase_adder_eur_mwh: null,
+    });
+    // spot-indexed purchase with full feed-in (separate metering)
+    const spot = chpToSite({ ...form, metering: "full_feed_in" as const, purchaseMode: "spot_plus" as const }, refs, NOW);
+    checkChp(spot);
+    expect(spot.marketing).toMatchObject({
+      metering: "full_feed_in",
+      purchase_price_mode: "spot_plus",
+      purchase_price_eur_mwh: null,
+      purchase_adder_eur_mwh: 60,
+    });
     expect(site.eboiler).toEqual({ p_max_kw: 2000, eta: 0.99, extra_charges_eur_mwh: 25 });
     expect(site.heat_demand.peak_kw_th).toBeGreaterThan(site.heat_demand.base_kw_th);
   });
@@ -318,6 +339,7 @@ describe("CHP setup", () => {
     expect(back.eboiler).toEqual(site.eboiler);
     expect(back.storage.capacity_kwh_th).toBeCloseTo(site.storage.capacity_kwh_th, -1);
     expect(back.subsidy?.surcharge_ct_kwh).toBe(site.subsidy?.surcharge_ct_kwh);
+    expect(back.marketing).toEqual(site.marketing);
   });
 });
 

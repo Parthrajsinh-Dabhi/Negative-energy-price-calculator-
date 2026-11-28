@@ -29,7 +29,10 @@ export function guaranteeLabel(g: Guarantee, role: Role, t: Dict, f: Formatters)
       return g.ok ? tg.highLoadOk : tg.highLoadFail;
     case "same_output_as_usual":
       if (role === "chp") return g.ok ? tg.sameOutputChp : tg.lessOutputChp;
-      return g.ok ? tg.sameOutputConsumer(str(p.asset_name)) : tg.lessOutputConsumer(str(p.asset_name));
+    {
+      const name = (t.lang.code === "de" && str(p.asset_name_de)) || str(p.asset_name);
+      return g.ok ? tg.sameOutputConsumer(name) : tg.lessOutputConsumer(name);
+    }
     default:
       return tg.unknown(g.key);
   }

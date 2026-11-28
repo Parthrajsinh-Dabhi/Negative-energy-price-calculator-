@@ -80,6 +80,13 @@ export function formulaFor(
   const mwhStr = (v: number) => f.unit(v, "MWh", 1);
   const perMwh = (v: number) => f.price(v);
 
+  if (key === "kwk_hours_value") {
+    // non-cash: extra subsidised MWh of the plan valued at the KWKG shadow price (core/economics.compare)
+    if (side === "baseline") return tf.kwkHoursUsual;
+    const extra = mwh(plan.series.plan, "subsidised_kw") - mwh(plan.series.baseline, "subsidised_kw");
+    const rate = plan.shadow_price_eur_mwh || ratio(cost, extra);
+    return tf.kwkHours(mwhStr(extra), perMwh(rate), f.eur(cost, { signed: true }));
+  }
   if (site?.role === "consumer" && plan.role === "consumer") {
     const tariff = site.tariff;
     const imp = mwh(cols, "grid_import_kw");
@@ -107,7 +114,8 @@ export function formulaFor(
   }
   if (site?.role === "chp" && plan.role === "chp") {
     const fuel = mwh(cols, "chp__fuel_kw") + mwh(cols, "boiler__fuel_kw");
-    const purchase = site.marketing.purchase_price_eur_mwh ?? Number.NaN;
+    // fixed all-in price, or (spot_plus) the average rate the engine applied: spot + mark-up per step
+    const fixedPurchase = site.marketing.purchase_price_mode === "spot_plus" ? null : site.marketing.purchase_price_eur_mwh;
     switch (key) {
       case "power_revenue": {
         const e = mwh(cols, "export_kw");
@@ -133,11 +141,13 @@ export function formulaFor(
         const e = mwh(cols, "eboiler__p_kw");
         return tf.eboiler(mwhStr(e), perMwh(ratio(cost, e)), eur);
       }
-      case "self_use_value":
-        return tf.selfUse(mwhStr(mwh(cols, "self_use_kw")), perMwh(purchase), eur);
+      case "self_use_value": {
+        const used = mwh(cols, "self_use_kw");
+        return tf.selfUse(mwhStr(used), perMwh(fixedPurchase ?? ratio(Math.abs(cost), used)), eur);
+      }
       case "import_cost": {
         const need = mwh(cols, "import_kw") - mwh(cols, "eboiler__p_kw") + mwh(cols, "self_use_kw");
-        return tf.importCost(mwhStr(need), perMwh(purchase), eur);
+        return tf.importCost(mwhStr(need), perMwh(fixedPurchase ?? ratio(Math.abs(cost), need)), eur);
       }
       case "start_cost": {
         const starts = sum(col(cols["chp__start"]));

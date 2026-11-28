@@ -265,7 +265,7 @@ export function ConsumerWizard({ samples }: { samples: SamplesResponse | null })
               <TextField
                 label={F.assetName.label}
                 value={a.name}
-                onChange={(v) => setAsset(i, { name: v }, "name")}
+                onChange={(v) => setAsset(i, { name: v, nameDe: null }, "name")}
                 issues={issuesFor(issues, [`assets.${i}.name`])}
                 showErrors={wizard.show(`assets.${i}.name`)}
               />
@@ -273,7 +273,7 @@ export function ConsumerWizard({ samples }: { samples: SamplesResponse | null })
                 label={F.assetKind.label}
                 value={a.kind}
                 options={KINDS.map((k) => ({ value: k, label: t.setup.kinds[k] ?? k }))}
-                onChange={(kind) => setAsset(i, { ...ASSET_PRESETS[kind], id: a.id, name: a.name })}
+                onChange={(kind) => setAsset(i, { ...ASSET_PRESETS[kind], id: a.id, name: a.name, nameDe: a.nameDe ?? null })}
               />
               {assetNum(i, a, "powerKw", F.powerKw, "kW")}
               <div className="space-y-3">

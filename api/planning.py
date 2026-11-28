@@ -206,7 +206,9 @@ def load_temperature(site, prices: pd.Series, loc: tuple[str, tuple[float, float
     if t.empty:
         warnings.append(f"No weather data for {name}; a typical temperature curve is used.")
         return None
-    source["weather"] = f"{t.attrs.get('source', 'Open-Meteo')} ({name})"
+    # plain provider + place for the data line (the attrs source carries API variable names and coordinates)
+    provider = str(t.attrs.get("source", "Open-Meteo")).split(" (")[0].split(" forecast")[0].split(" archive")[0]
+    source["weather"] = f"{provider or 'Open-Meteo'} ({name})"
     source["weather_fetched_at"] = clock.iso(t.attrs.get("fetched_at")) if t.attrs.get("fetched_at") else None
     return t
 

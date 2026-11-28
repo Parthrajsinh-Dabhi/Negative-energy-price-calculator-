@@ -135,8 +135,50 @@ def test_plan_payload_matches_ts_type(client, site_id, role):
         sub = body["chp"]["subsidy"]
         assert sub["cap_hours"] == 3300 and sub["used_ytd"] == 3000
         assert "storage__level_kwh" in body["series"]["plan"]
-        assert body["source"]["weather"].startswith("Open-Meteo (test)")
+        assert body["source"]["weather"] == "Open-Meteo (Nürnberg)"
         assert any(c.endswith("_eur_mwh_el") for c in body["explain"])
+
+
+def test_plan_engine_fields_german_names_and_kwk_hours(client):
+    """Engine changes reach the UI: kept_usual / cash saving / KWKG note, German names, kwk_hours_value."""
+    cons = strict_json(client.post("/api/plan", json={"site": site_json("cement_mill"), "day": "next",
+                                                      "use_forecast": False}))
+    assert cons["answer"]["kept_usual"] is False
+    assert cons["answer"]["cash_saving_eur"] == cons["answer"]["saving_eur"]
+    assert all(b["asset_name_de"] == "Rohmühle 1" and b["reason_de"] and b["reason_en"] for b in cons["answer"]["blocks"])
+    assert "Rohmühle 1" in cons["headline_de"] and " bis " in cons["headline_de"]
+    for g in cons["answer"]["guarantees"]:
+        if g["key"] in ("buffer_within", "same_output_as_usual"):
+            assert g["params"]["asset_name_de"] == "Rohmühle 1"
+
+    chp = strict_json(client.post("/api/plan", json={"site": site_json("chp_1mw"), "day": "next",
+                                                     "use_forecast": True}))
+    a = chp["answer"]
+    comps = chp["costs"]["plan"]["components"]
+    assert chp["shadow_price_eur_mwh"] > 0 and "kwk_hours_value" in comps
+    assert chp["costs"]["baseline"]["components"]["kwk_hours_value"] == 0
+    assert a["saving_note_de"] and a["saving_note_en"]
+    # economic saving = cash saving - KWKG-hours value; the forecast range is on the same (economic) basis
+    assert abs(a["saving_eur"] - (a["cash_saving_eur"] - comps["kwk_hours_value"])) < 0.02
+    lo, hi = a["saving_range_eur"]
+    assert lo - 0.02 <= a["saving_eur"] <= hi + 0.02
+    assert "BHKW" in chp["headline_de"] and "laufen lassen" in chp["headline_de"]
+
+
+def test_plan_net_metering_spot_plus_sample(client):
+    """chp_eboiler: net metering, purchase at spot + 60 EUR/MWh; the site JSON round-trips through the API."""
+    site = site_json("chp_eboiler")
+    assert site["marketing"]["metering"] == "net" and site["marketing"]["purchase_price_mode"] == "spot_plus"
+    body = strict_json(client.post("/api/plan", json={"site": site, "day": "next", "use_forecast": False}))
+    assert tsshape.check(body, tsshape.PLAN_RESPONSE) == []
+    assert body["violations"] == []
+    p = body["series"]["plan"]
+    # one meter: never export and import factory load in the same step
+    load = 700.0
+    for e, i, eb in zip(p["export_kw"], p["import_kw"], p["eboiler__p_kw"]):
+        assert not (e > 1e-3 and i - eb > 1e-3)
+    assert all(abs(u - min(load, g)) < 1e-3 for u, g in zip(p["self_use_kw"], p["chp__p_el_kw"]))
+    assert body["answer"]["saving_eur"] == 0 or body["answer"]["saving_eur"] >= 0.5
 
 
 def test_plan_with_forecast_extends_and_gives_range(client):

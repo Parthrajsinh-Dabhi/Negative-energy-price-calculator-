@@ -37,6 +37,8 @@ export type BufferKind = "mill" | "cold_store" | "tank" | "ev_fleet" | "other";
 export interface BufferedLoad {
   id: string;
   name: string;
+  /** German display name (headlines, German UI); null = use `name` */
+  name_de?: string | null;
   kind: BufferKind;
   p_max_kw: number;
   p_min_kw: number;
@@ -149,7 +151,15 @@ export interface PowerMarketing {
   mode: "feed_in" | "self_consumption";
   marketing_fee_eur_mwh: number;
   site_load_kw: number | number[] | null;
+  /** self_consumption: "net" = CHP power serves the site load first (one meter); "full_feed_in" = all power
+   * may be sold and the load bought back (separate metering) */
+  metering: "net" | "full_feed_in";
+  /** self_consumption: "fixed" all-in purchase price, or day-ahead spot + purchase_adder_eur_mwh */
+  purchase_price_mode: "fixed" | "spot_plus";
+  /** fixed mode: all-in price avoided per MWh used on site */
   purchase_price_eur_mwh: number | null;
+  /** spot_plus mode: grid fees + levies/taxes + margin on top of the day-ahead price */
+  purchase_adder_eur_mwh: number | null;
 }
 
 export interface CHPSite {
@@ -179,12 +189,16 @@ export interface ApiErrorBody {
   error: string;
   message_de: string;
   message_en: string;
+  /** invalid input: which fields failed, e.g. [{loc: "tariff.spot_share", msg: "..."}] (technical view only) */
+  details?: unknown;
 }
 
 export interface HealthResponse {
   status: "ok" | string;
   version?: string;
   time?: string;
+  /** web/dist exists and is served at / */
+  web_built?: boolean;
 }
 
 /** A dated value the user did not necessarily type (APP_SPEC A.3). */
@@ -234,7 +248,9 @@ export interface PricesResponse {
   price: Num[];
   is_forecast: boolean[];
   source: string;
+  license: string;
   fetched_at: string;
+  from_cache: boolean;
   published_until: string;
 }
 
@@ -246,15 +262,23 @@ export interface PlanRequest {
   site: Site;
   day: "next" | "today" | string;
   use_forecast: boolean;
+  /** forecast days added after the last published day (1..7, default 1) */
+  forecast_days?: number;
   city?: string;
   lat?: number;
   lon?: number;
+  /** assumption keys the user typed in themselves (Assumption.user_set) */
+  user_set?: string[];
 }
 
 export interface PlanSource {
+  /** same as `prices` / `prices_fetched_at` / `prices_license` */
+  name: string;
+  fetched_at: string | null;
+  license: string;
   prices: string;
   prices_license: string;
-  prices_fetched_at: string;
+  prices_fetched_at: string | null;
   /** end of the last published step (exclusive) */
   published_until: string;
   forecast: string | null;
@@ -285,12 +309,17 @@ export type ReasonKey =
 
 export interface PlanBlock {
   asset_id: string;
+  /** English name (site data); use asset_name_de in German */
   asset_name: string;
+  asset_name_de: string;
   start: string;
   end: string;
   avg_price_eur_mwh: number;
   energy_kwh: number;
   reason: ReasonKey | string;
+  /** one plain sentence why the block is there */
+  reason_en: string;
+  reason_de: string;
 }
 
 export type GuaranteeKey =
@@ -316,6 +345,13 @@ export interface PlanAnswer {
   compare_to: "usual" | "heat_led";
   blocks: PlanBlock[];
   guarantees: Guarantee[];
+  /** no plan was better than usual: the usual schedule is the plan (saving 0) */
+  kept_usual: boolean;
+  /** saving of the cash components alone (without the non-cash "kwk_hours_value") */
+  cash_saving_eur: number;
+  /** one plain sentence on the KWKG-hours value in the saving; "" if there is none */
+  saving_note_en: string;
+  saving_note_de: string;
 }
 
 /** Schedule columns (core/models.py SCHEDULE_COLUMNS_*), one array per column. */
@@ -332,7 +368,8 @@ export interface PlanSeries {
 }
 
 export interface CostSide {
-  /** EUR per component; costs positive, revenues negative (core/economics.py) */
+  /** EUR per component; costs positive, revenues negative (core/economics.py). CHP plans with a KWKG
+   * shadow price also carry the non-cash "kwk_hours_value" (baseline side 0). */
   components: Record<string, number>;
   total: number;
   kpis: Record<string, number>;
@@ -364,6 +401,8 @@ export interface SubsidyStatus {
   cap_hours: number;
   used_ytd: number;
   remaining: number;
+  /** subsidised full-load hours the plan uses in this horizon */
+  plan_hours: number;
   projected_year_end: number;
   shadow_price_eur_mwh: number;
   note: string;
@@ -377,6 +416,7 @@ export interface PlanResponse {
   horizon: PlanHorizon;
   answer: PlanAnswer;
   headline_en: string;
+  headline_de: string;
   series: PlanSeries;
   costs: PlanCosts;
   explain: PlanExplain;
@@ -385,6 +425,10 @@ export interface PlanResponse {
   warnings: string[];
   violations: string[];
   solve_seconds: number;
+  /** optimiser status, e.g. "optimal", "time_limit" */
+  status: string;
+  /** KWKG shadow price used for the plan (0 = hours not scarce / consumer) */
+  shadow_price_eur_mwh: number;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -430,6 +474,13 @@ export interface BacktestResult {
   worst_day: { date: string; saving_eur: number };
   kpis: Record<string, number>;
   prices_source: string;
+  /** plain-language caveats of the back-calculation */
+  caveats?: { key: string; de: string; en: string }[];
+  skipped_days?: unknown[];
+  sources?: Record<string, string>;
+  /** the engine's full totals (backtest/run.py) */
+  totals_detail?: Record<string, unknown>;
+  runtime_seconds?: number | null;
 }
 
 export interface BacktestJob {
@@ -439,6 +490,11 @@ export interface BacktestJob {
   progress: number;
   result?: BacktestResult | null;
   error?: ApiErrorBody | null;
+  created_at?: string;
+  start?: string;
+  end?: string;
+  /** stored sample backtests: file name under reports/backtests */
+  file?: string;
 }
 
 export interface LoadUploadSummary {
@@ -451,6 +507,16 @@ export interface LoadUploadSummary {
   energy_mwh: number;
   column_used: string;
   unit_detected: "kW" | "kWh";
+  input_unit?: string;
+  peak_at?: string;
+  annual_mwh?: number;
+  days_covered?: number;
+  gap_steps?: number;
+  filled_steps?: number;
+  gaps?: unknown[];
+  warnings?: string[];
+  backtest_start?: string;
+  backtest_end?: string;
 }
 
 export interface LoadUploadResponse {
@@ -467,6 +533,7 @@ export interface ForecastDay {
   min_p50: number;
   max_p50: number;
   likely_negative_hours: number;
+  likely_negative_windows?: { start: string; end: string }[];
   best_window: { start: string; end: string; avg_p50: number } | null;
 }
 
@@ -474,6 +541,7 @@ export interface ForecastResponse {
   generated_at: string;
   model: string;
   source: string;
+  last_published_day?: string | null;
   t: string[];
   p10: Num[];
   p50: Num[];
@@ -511,11 +579,14 @@ export interface Calibration {
   target_coverage: number;
   /** by lead-time bucket "d1", "d2_3", "d4_7" */
   mae_p50_eur_mwh: Record<string, number>;
-  mae_baseline_last_week_eur_mwh: number;
-  mae_baseline_yesterday_eur_mwh: number;
+  /** null while the forecast log covers less than a week / a day */
+  mae_baseline_last_week_eur_mwh: number | null;
+  mae_baseline_yesterday_eur_mwh: number | null;
   pr_auc_negative: Record<string, number>;
   negative_bins: CalibrationBin[];
   recent: { t: string[]; p50: Num[]; p10: Num[]; p90: Num[]; actual: Num[] };
+  by_lead?: Record<string, unknown>[];
+  forecasts_logged?: number;
 }
 
 export interface TrackRecordEntry {
@@ -537,4 +608,7 @@ export interface TrustResponse {
   calibration: Calibration | null;
   backtests: TrackRecordEntry[];
   method_notes: string[];
+  method_notes_de?: string[];
+  licenses?: { source: string; license: string }[];
+  rules_as_of?: string;
 }

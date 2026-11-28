@@ -26,7 +26,10 @@ and compares it with the site's usual operation (core.baselines) on the same day
 - KWKG: the subsidised-hours counter starts at 0 on the first day and on every 1 January; the plan
   uses the shadow price of core.rules.subsidy_shadow_price, with the hours still needed this year
   estimated from a typical weather year (`_subsidy_need`). Subsidy saved for later in the year is
-  not valued in a period that ends before 31 December.
+  not valued in a period that ends before 31 December. Subsidised power in a day's schedule is limited
+  to the hours still left under the cap, in time order (`_cap_subsidised`), before it is priced or
+  carried: core.optimiser marks every eligible kWh as subsidised when no hours are left at all
+  (counted as `subsidy_capped_days`).
 - Euros only from core.economics.evaluate. On/off assets cannot always hit an end target at a full
   buffer exactly, so such targets are lowered by one quarter-hour of filling (`_relaxed_targets`,
   counted); if the optimiser still finds no plan, all targets are lowered once more, and if that
@@ -58,7 +61,7 @@ from core.heat_demand import TYPICAL_WEATHER_LABEL
 from core.inputs import prepare_inputs
 from core.models import CHPSite, ConsumerSite, PlanInputs
 from core.optimiser import optimise
-from core.rules import subsidy_shadow_price
+from core.rules import remaining_subsidised_hours, subsidy_shadow_price
 from core.timegrid import DT_H, day_index, ensure_berlin, to_15min
 from data import DataUnavailable
 from data.energy_charts import fetch_day_ahead_prices
@@ -345,7 +348,7 @@ def run_backtest(
 
     plan_state, base_state = _initial_state(site, d0.year), _initial_state(site, d0.year)
     rows, skipped = [], []
-    counts = {"fallback": 0, "relaxed": 0, "baseline_clipped": 0, "typical_weather": 0}
+    counts = {"fallback": 0, "relaxed": 0, "baseline_clipped": 0, "typical_weather": 0, "subsidy_capped": 0}
     needs: dict[int, dict[date, float]] = {}
     rations_subsidy = isinstance(site, CHPSite) and site.subsidy is not None and site.subsidy.enabled
     for i, day in enumerate(days):
@@ -470,10 +473,14 @@ def _run_day(site, day: date, day_prices: pd.Series, day_temp: Optional[pd.Serie
         days_left = (date(day.year, 12, 31) - day).days + 1
         shadow, _ = subsidy_shadow_price(plan_site.subsidy, day, subsidy_need_h / days_left)
     plan_sch, status, seconds = _plan_day(plan_site, inputs, targets, shadow, counts)
+    base_sch, base_capped = _cap_subsidised(base_site, base.schedule)
+    plan_sch, plan_capped = _cap_subsidised(plan_site, plan_sch)
+    if base_capped or plan_capped:
+        counts["subsidy_capped"] += 1
 
-    base_cost = evaluate(base_site, inputs, base.schedule)
+    base_cost = evaluate(base_site, inputs, base_sch)
     plan_cost = evaluate(plan_site, inputs, plan_sch)
-    if _advance(base_state, site, base.schedule):
+    if _advance(base_state, site, base_sch):
         counts["baseline_clipped"] += 1
     _advance(plan_state, site, plan_sch)
 
@@ -493,12 +500,31 @@ def _run_day(site, day: date, day_prices: pd.Series, day_temp: Optional[pd.Serie
         row[f"base_{k}"] = v
         row[f"plan_{k}"] = plan_cost.kpis[k]
     if isinstance(site, ConsumerSite):
-        row.update(_flex_kpis(site, inputs, base.schedule, plan_sch))
+        row.update(_flex_kpis(site, inputs, base_sch, plan_sch))
     else:
         row["shadow_price_eur_mwh"] = shadow
         row["temperature"] = "typical" if day_temp is None else "measured"
     row["solve_seconds"] = seconds
     return row
+
+
+def _cap_subsidised(site, sch: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
+    """CHP schedule with `subsidised_kw` limited to the KWKG hours still left this year, in time order.
+
+    Returns (schedule, True if anything had to be cut). Consumer sites and sites without an enabled
+    subsidy are returned unchanged.
+    """
+    if not isinstance(site, CHPSite) or site.subsidy is None or not site.subsidy.enabled or sch.empty:
+        return sch, False
+    paid = sch["subsidised_kw"].to_numpy(dtype=float)
+    budget_kwh = remaining_subsidised_hours(site.subsidy, pd.Timestamp(sch.index[0]).year) * site.chp.p_el_max_kw
+    used = np.cumsum(paid * DT_H)
+    if used[-1] <= budget_kwh + 1e-6:
+        return sch, False
+    left_before = np.maximum(0.0, budget_kwh - np.concatenate([[0.0], used[:-1]]))
+    out = sch.copy()
+    out["subsidised_kw"] = np.minimum(paid, left_before / DT_H)
+    return out, True
 
 
 def _flex(site: ConsumerSite, sch: pd.DataFrame) -> np.ndarray:
@@ -587,6 +613,7 @@ def _totals(site, result: BacktestResult, n_days: int, counts: dict) -> dict:
         "relaxed_target_days": counts["relaxed"],
         "baseline_clipped_days": counts["baseline_clipped"],
         "typical_weather_days": counts["typical_weather"],
+        "subsidy_capped_days": counts["subsidy_capped"],
         "days_plan_worse": int((daily < -WORSE_TOL_EUR).sum()),
         "baseline_eur": s("baseline_eur"), "plan_eur": s("plan_eur"), "saving_eur": s("saving_eur"),
         "capacity_baseline_eur": cap_base, "capacity_plan_eur": cap_plan,

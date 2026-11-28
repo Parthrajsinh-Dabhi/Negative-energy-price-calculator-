@@ -121,7 +121,9 @@ def _guarantees(report, site) -> list[dict]:
         if key == "no_new_peak":
             params["current_peak_kw"] = params.get("current_annual_peak_kw")
         elif key == "buffer_within" and params.get("asset_id") in assets:
-            params["kind"] = assets[params["asset_id"]].kind
+            a = assets[params["asset_id"]]
+            params["kind"] = a.kind
+            params["asset_name_de"] = a.name_de or a.name
         elif key == "same_output_as_usual" and isinstance(site, ConsumerSite):
             for a in params.get("assets", []):
                 aid = a["asset_id"]
@@ -130,6 +132,7 @@ def _guarantees(report, site) -> list[dict]:
                 asset = assets.get(aid)
                 out.append({"key": key, "ok": bool(ok), "params": jsonable({
                     "asset_id": aid, "asset_name": asset.name if asset else aid,
+                    "asset_name_de": (asset.name_de or asset.name) if asset else aid,
                     "kind": asset.kind if asset else "other",
                     "unit": "kWh" if a.get("unit") == "kWh_th" else a.get("unit", ""),
                     "end_level_plan": a["end_level"], "end_level_usual": a["usual_end_level"],
@@ -211,6 +214,11 @@ def plan_to_json(report, site, *, source: dict, generated_at: pd.Timestamp,
             "compare_to": report.compare_to,
             "blocks": _blocks(report.windows),
             "guarantees": _guarantees(report, site),
+            "kept_usual": bool(getattr(report, "kept_usual", False)),
+            "cash_saving_eur": jsonable(cmp.saving_eur if getattr(cmp, "cash_saving_eur", None) is None
+                                        else cmp.cash_saving_eur, 2),
+            "saving_note_en": getattr(report, "saving_note_en", ""),
+            "saving_note_de": getattr(report, "saving_note_de", ""),
         },
         "headline_en": report.headline_en,
         "headline_de": report.headline_de,

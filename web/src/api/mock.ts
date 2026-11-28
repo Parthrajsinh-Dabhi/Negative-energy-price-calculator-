@@ -1,7 +1,7 @@
 /**
  * Demo mode: answers API requests from the fixtures in src/fixtures (loaded lazily, so they are not
- * part of the main bundle). The plan fixtures are real engine output for the sample cement mill and
- * the sample 1 MW CHP on Sat 28 / Sun 29 Nov 2026 (Saturday published, Sunday forecast).
+ * part of the main bundle). The plan fixtures are real API output (tests/api/gen_web_fixtures.py) for the
+ * sample cement mill and the sample 1 MW CHP on Sat 28 / Sun 29 Nov 2026 (Saturday published, Sunday forecast).
  */
 import { ApiError } from "./client";
 import type {
@@ -68,7 +68,9 @@ async function route(method: string, path: string, body: unknown): Promise<unkno
           price: plan.series.price,
           is_forecast: plan.series.is_forecast,
           source: plan.source.prices,
-          fetched_at: plan.source.prices_fetched_at,
+          license: plan.source.prices_license,
+          fetched_at: plan.source.prices_fetched_at ?? plan.generated_at,
+          from_cache: plan.source.from_cache,
           published_until: plan.source.published_until,
         };
         return prices;

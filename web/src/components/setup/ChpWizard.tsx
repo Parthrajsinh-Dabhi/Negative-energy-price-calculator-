@@ -26,7 +26,7 @@ const PROFILES: HeatProfile[] = ["residential", "office", "process", "flat"];
 export const CHP_STEP_FIELDS: string[][] = [
   ["name", "state", "city", "pElKw", "minLoadPct", "etaElPct", "etaThPct", "startCost", "minRunH", "minOffH", "maxStarts"],
   ["storeM3", "deltaT", "storeStartPct", "storeMinPct", "heatAnnualMwh", "heatBaseKw", "heatPeakKw", "boilerKw", "boilerEtaPct"],
-  ["gasPrice", "co2Price", "surchargeCt", "hoursUsed", "siteLoadKw", "purchasePrice", "marketerFee", "deadline"],
+  ["gasPrice", "co2Price", "surchargeCt", "hoursUsed", "siteLoadKw", "purchasePrice", "purchaseAdder", "marketerFee", "deadline"],
   ["eboilerKw", "eboilerEtaPct", "eboilerExtra"],
 ];
 
@@ -292,12 +292,36 @@ export function ChpWizard({ samples, refs }: { samples: SamplesResponse | null; 
           ]}
           onChange={(marketingMode) => update({ marketingMode })}
         />
+        {form.marketingMode === "self_consumption" && (
+          <div className="mt-4 space-y-4">
+            <Choice
+              label={F.metering.label}
+              value={form.metering}
+              options={[
+                { value: "net", label: F.meteringNet.label },
+                { value: "full_feed_in", label: F.meteringFull.label },
+              ]}
+              onChange={(metering) => update({ metering })}
+            />
+            <Choice
+              label={F.purchaseMode.label}
+              value={form.purchaseMode}
+              options={[
+                { value: "spot_plus", label: F.purchaseSpot.label },
+                { value: "fixed", label: F.purchaseFixed.label },
+              ]}
+              onChange={(purchaseMode) => update({ purchaseMode })}
+            />
+          </div>
+        )}
         <div className="mt-4">
           <FieldGrid>
             {form.marketingMode === "self_consumption" && (
               <>
                 {num("siteLoadKw", F.siteLoadKw, "kW", { typical: false })}
-                {num("purchasePrice", F.purchasePrice, U.eurMwh)}
+                {form.purchaseMode === "fixed"
+                  ? num("purchasePrice", F.purchasePrice, U.eurMwh)
+                  : num("purchaseAdder", F.purchaseAdder, U.eurMwh)}
               </>
             )}
             {num("marketerFee", F.marketerFee, U.eurMwh)}

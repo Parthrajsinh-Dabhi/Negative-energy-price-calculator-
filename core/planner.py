@@ -604,7 +604,8 @@ def _unit_times(blocks: list[dict], unit_id: str, multi: bool, lang: str) -> lis
 
 
 def _forecast_suffix(cmp: Comparison, lang: str) -> str:
-    if cmp.saving_range_eur is None:
+    """' (worst case €X)' when forecast prices make a difference (range wider than 1 EUR), else ''."""
+    if cmp.saving_range_eur is None or cmp.saving_range_eur[1] - cmp.saving_range_eur[0] < 1.0:
         return ""
     worst = _eur(cmp.saving_range_eur[0], lang)
     return f" (worst case {worst})" if lang == "en" else f" (schlechtester Fall {worst})"
@@ -616,7 +617,12 @@ def _consumer_headline(site: ConsumerSite, blocks: list[dict], cmp: Comparison, 
     for a in site.assets:
         times = _unit_times(blocks, a.id, multi, lang)
         if lang == "en":
-            parts.append(f"run {a.name} {_join(times, lang)}" if times else f"{a.name} does not need to run")
+            # names that already say the activity ("Van fleet charging") read without "run"
+            activity = a.name.split()[-1].lower().endswith("ing") if a.name.split() else False
+            if times:
+                parts.append(f"{a.name} {_join(times, lang)}" if activity else f"run {a.name} {_join(times, lang)}")
+            else:
+                parts.append(f"{a.name}: not needed" if activity else f"{a.name} does not need to run")
         else:
             name = a.name_de or a.name
             has_verb = name.split()[-1].lower() in GERMAN_VERBS if name.split() else False

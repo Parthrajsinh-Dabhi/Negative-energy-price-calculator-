@@ -59,10 +59,11 @@ export function AnswerCard({ plan, site, deadline, onExport }: AnswerCardProps) 
   const firstDay = days[0] ?? plan.horizon.start.slice(0, 10);
   const forecastDay = days.find((d) => dayHasForecast(plan, d));
   const gas = plan.assumptions.find((x) => x.key === "gas_price");
+  const fetched = plan.source.prices_fetched_at;
   const dataLine = [
-    t.answer.dataPrices(`${f.weekday(plan.source.prices_fetched_at, "short")} ${f.time(plan.source.prices_fetched_at)}`),
+    fetched ? t.answer.dataPrices(`${f.weekday(fetched, "short")} ${f.time(fetched)}`) : plan.source.prices,
     forecastDay ? t.answer.dataForecastFrom(f.weekday(`${forecastDay}T12:00:00Z`, "long")) : null,
-    plan.role === "chp" && gas && typeof gas.value === "number" ? t.answer.dataGas(`${f.num(gas.value, 2)} ${gas.unit}`, gas.user_set) : null,
+    plan.role === "chp" && gas && typeof gas.value === "number" ? t.answer.dataGas(`${f.num(gas.value, 2)} ${gas.unit.replace(/^EUR/, "€")}`, gas.user_set) : null,
     plan.source.weather ? t.answer.dataWeather(plan.source.weather) : null,
     plan.source.from_cache ? t.answer.dataCache : null,
   ].filter((x): x is string => !!x);
@@ -109,6 +110,11 @@ export function AnswerCard({ plan, site, deadline, onExport }: AnswerCardProps) 
           </div>
         </div>
         {a.range && <p className="mt-1 max-w-2xl text-xs text-ink-muted">{t.answer.rangeExplain}</p>}
+        {a.note && (
+          <p className="mt-1 max-w-2xl text-xs text-ink-muted" data-testid="answer-note">
+            {a.note}
+          </p>
+        )}
 
         {plan.answer.guarantees.length > 0 && (
           <div className="mt-5">

@@ -9,6 +9,7 @@ import type { PlanResponse } from "../api/types";
 import { AnswerCard } from "../components/AnswerCard";
 import planConsumer from "../fixtures/plan_consumer.json";
 import planChp from "../fixtures/plan_chp.json";
+import { MoneyTable } from "../components/MoneyTable";
 import { Savings } from "../pages/Savings";
 import { Setup } from "../pages/Setup";
 import { Trust } from "../pages/Trust";
@@ -27,6 +28,8 @@ describe("Tomorrow answer card", () => {
     const h = screen.getByRole("heading", { level: 1 });
     expect(h.textContent).toMatch(/^Morgen: /);
     expect(h.textContent).toMatch(/\d{2}:\d{2}/);
+    // German asset name (name_de) and "von … bis …"
+    expect(h.textContent).toMatch(/Rohmühle 1 von \d{2}:\d{2} bis \d{2}:\d{2}/);
     expect(screen.getByTestId("answer-amount").textContent).toMatch(/€/);
     expect(screen.getByText(/gegenüber Ihrem üblichen Fahrplan|üblicher Fahrplan/)).toBeInTheDocument();
     const chips = within(screen.getByRole("list", { name: "Das hält der Plan ein" }));
@@ -36,8 +39,10 @@ describe("Tomorrow answer card", () => {
 
   it("CHP: schedule + € vs heat-led, deadline, gas from the contract in the data line", () => {
     renderApp(<AnswerCard plan={planChp as unknown as PlanResponse} site={null} deadline="09:30" onExport={() => {}} />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^Fahrplan für morgen/);
-    expect(screen.getByText(/gegenüber wärmegeführt/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^Morgen: BHKW .*\d{2}:\d{2}.* laufen lassen\.$/);
+    expect(screen.getByText(/besser als der übliche wärmegeführte Betrieb/)).toBeInTheDocument();
+    // the KWKG-hours value inside the saving is explained in one plain sentence
+    expect(screen.getByTestId("answer-note").textContent).toMatch(/KWKG-Zuschlag/);
     expect(screen.getByText("Abgabe beim Vermarkter")).toBeInTheDocument();
     expect(screen.getByText(/Gas .*€\/MWh/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Fahrplan als CSV/ })).toBeInTheDocument();
@@ -45,7 +50,20 @@ describe("Tomorrow answer card", () => {
 
   it("English toggle", () => {
     renderApp(<AnswerCard plan={planConsumer as unknown as PlanResponse} site={null} deadline={null} onExport={() => {}} />, { lang: "en" });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^Tomorrow: /);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^Tomorrow: run Raw mill 1 \d{2}:\d{2}–\d{2}:\d{2}/);
+  });
+
+  it("keeps the usual schedule when no plan is better", () => {
+    const base = planChp as unknown as PlanResponse;
+    const kept: PlanResponse = { ...base, answer: { ...base.answer, kept_usual: true, saving_eur: 0, saving_range_eur: null, saving_note_de: "", saving_note_en: "" } };
+    renderApp(<AnswerCard plan={kept} site={null} deadline={null} onExport={() => {}} />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Üblichen Fahrplan beibehalten – morgen gibt es keine bessere Option.");
+    expect(screen.getByText(/wärmegeführte Betrieb ist schon richtig/)).toBeInTheDocument();
+  });
+
+  it("money table names the KWKG-hours value in plain words", () => {
+    renderApp(<MoneyTable plan={planChp as unknown as PlanResponse} site={null} />);
+    expect(screen.getByText("Wert der knappen KWK-Förderstunden (kein Geldfluss)")).toBeInTheDocument();
   });
 });
 

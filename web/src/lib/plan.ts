@@ -125,12 +125,20 @@ export function blocksByDay(blocks: PlanBlock[]): Map<string, PlanBlock[]> {
   return out;
 }
 
-/** Distinct assets of the plan in order of appearance (consumer: from the site if known). */
-export function planAssets(plan: PlanResponse, site: Site | null): { id: string; name: string }[] {
-  if (plan.role === "chp") return [{ id: "chp", name: "BHKW" }];
-  if (site && site.role === "consumer") return site.assets.map((a) => ({ id: a.id, name: a.name }));
+/** Display name of a block's asset: German name in German, the site's name otherwise. */
+export function blockName(block: PlanBlock, lang: string): string {
+  return lang === "de" ? block.asset_name_de || block.asset_name : block.asset_name;
+}
+
+/** Distinct assets of the plan in order of appearance (consumer: from the site if known), named for `lang`. */
+export function planAssets(plan: PlanResponse, site: Site | null, lang = "de"): { id: string; name: string }[] {
+  if (plan.role === "chp") return [{ id: "chp", name: lang === "de" ? "BHKW" : "CHP" }];
+  if (site && site.role === "consumer")
+    return site.assets.map((a) => ({ id: a.id, name: lang === "de" ? a.name_de || a.name : a.name }));
   const seen = new Map<string, string>();
-  for (const b of plan.answer.blocks) if (!seen.has(b.asset_id)) seen.set(b.asset_id, b.asset_name);
+  // the battery is not a flexible asset of its own in the sentence (it shows in the blocks list)
+  for (const b of plan.answer.blocks)
+    if (!seen.has(b.asset_id) && !b.asset_id.startsWith("battery")) seen.set(b.asset_id, blockName(b, lang));
   for (const key of Object.keys(plan.series.plan)) {
     const m = key.match(/^(.+)__on$/);
     if (m?.[1] && m[1] !== "chp" && !seen.has(m[1])) seen.set(m[1], m[1]);

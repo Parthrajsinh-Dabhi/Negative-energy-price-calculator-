@@ -52,7 +52,7 @@ export function fahrplanCsv(plan: PlanResponse, site: Site | null, t: Dict, lang
     if (hasEboiler) cols.push(kwCol(`${t.csv.eboilerKw} (${t.csv.plan})`, "plan", "eboiler__p_kw"));
     cols.push(kwCol(`${t.csv.storageKwh} (${t.csv.plan})`, "plan", "storage__level_kwh"));
   } else {
-    for (const a of planAssets(plan, site)) {
+    for (const a of planAssets(plan, site, t.lang.code)) {
       cols.push(kwCol(`${a.name} kW (${t.csv.plan})`, "plan", `${a.id}__p_kw`));
       cols.push(kwCol(`${a.name} kW (${t.csv.usual})`, "baseline", `${a.id}__p_kw`));
     }

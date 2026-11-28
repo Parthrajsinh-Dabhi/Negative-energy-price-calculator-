@@ -10,6 +10,8 @@ export interface AssetForm {
   id: string;
   kind: BufferKind;
   name: string;
+  /** German display name kept from a template / imported site; cleared when the user renames the asset */
+  nameDe?: string | null;
   powerKw: number | null;
   modulating: boolean;
   minKw: number | null;
@@ -71,7 +73,7 @@ export interface ConsumerForm {
 export type ConsumerNumField = {
   [K in keyof ConsumerForm]: ConsumerForm[K] extends number | null ? K : never;
 }[keyof ConsumerForm];
-export type AssetNumField = { [K in keyof AssetForm]: AssetForm[K] extends number | null ? K : never }[keyof AssetForm];
+export type AssetNumField = { [K in keyof AssetForm]-?: AssetForm[K] extends number | null ? K : never }[keyof AssetForm];
 
 /** Typical values of the site and tariff fields (German Mittelstand, MV grid, 2026). */
 export const CONSUMER_TYPICAL: Partial<Record<ConsumerNumField, number>> = {
@@ -276,6 +278,7 @@ function assetToModel(a: AssetForm): BufferedLoad {
   return {
     id: a.id,
     name: a.name.trim(),
+    name_de: a.nameDe?.trim() || null,
     kind: a.kind,
     p_max_kw: a.powerKw ?? 0,
     p_min_kw: a.modulating ? (a.minKw ?? 0) : 0,
@@ -351,6 +354,7 @@ function assetFromModel(a: BufferedLoad): AssetForm {
     id: a.id,
     kind: a.kind,
     name: a.name,
+    nameDe: a.name_de ?? null,
     powerKw: a.p_max_kw,
     modulating: a.modulating,
     minKw: a.modulating ? a.p_min_kw : null,

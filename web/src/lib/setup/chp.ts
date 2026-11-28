@@ -47,7 +47,12 @@ export interface ChpForm {
   appliesTo: "feed_in" | "all";
   marketingMode: "feed_in" | "self_consumption";
   siteLoadKw: number | null;
+  /** "net": one meter, CHP power covers the factory first; "full_feed_in": all power sold, factory load bought back */
+  metering: "net" | "full_feed_in";
+  /** "fixed" all-in purchase price, or "spot_plus" = day-ahead price + purchaseAdder */
+  purchaseMode: "fixed" | "spot_plus";
   purchasePrice: number | null;
+  purchaseAdder: number | null;
   marketerFee: number | null;
   /** "HH:MM" on the day before delivery */
   deadline: string;
@@ -96,7 +101,10 @@ export function emptyChpForm(): ChpForm {
     appliesTo: "feed_in",
     marketingMode: "feed_in",
     siteLoadKw: null,
+    metering: "net",
+    purchaseMode: "fixed",
     purchasePrice: null,
+    purchaseAdder: null,
     marketerFee: null,
     deadline: DEFAULT_DEADLINE,
     eboilerEnabled: false,
@@ -213,7 +221,10 @@ export function chpTypical(form: ChpForm, field: ChpNumField, refs: ReferencesRe
       return round(cap * yearFraction(nowMs), 0);
     }
     case "purchasePrice":
-      return 180;
+      return 220;
+    case "purchaseAdder":
+      // grid fee ~30 + levies/taxes ~25 + supplier margin ~5 EUR/MWh on top of the day-ahead price
+      return 60;
     case "marketerFee":
       return 3;
     case "eboilerKw":
@@ -278,6 +289,10 @@ export function validateChp(form: ChpForm, refs: ReferencesResponse | null, nowM
   if (form.marketingMode === "self_consumption" && (form.siteLoadKw === null || form.siteLoadKw <= 0)) {
     c.error("siteLoadKw", "selfNeedsLoad");
   }
+  if (form.marketingMode === "self_consumption") {
+    if (form.purchaseMode === "fixed") c.optionalNonNegative("purchasePrice", form.purchasePrice);
+    else c.optionalNonNegative("purchaseAdder", form.purchaseAdder);
+  }
   c.optionalNonNegative("marketerFee", form.marketerFee);
   if (form.eboilerEnabled) {
     c.positive("eboilerKw", form.eboilerKw);
@@ -309,6 +324,7 @@ export function chpToSite(form: ChpForm, refs: ReferencesResponse | null, nowMs:
   const capacity = storeCapacityKwh(form) ?? 0;
   const [base, peak] = heatBasePeak(form) ?? [0, 0];
   const maxStarts = form.maxStarts ?? chpTypical(form, "maxStarts", refs, nowMs);
+  const self = form.marketingMode === "self_consumption";
   return {
     role: "chp",
     name: form.name.trim(),
@@ -358,8 +374,11 @@ export function chpToSite(form: ChpForm, refs: ReferencesResponse | null, nowMs:
     marketing: {
       mode: form.marketingMode,
       marketing_fee_eur_mwh: v("marketerFee"),
-      site_load_kw: form.marketingMode === "self_consumption" ? form.siteLoadKw : null,
-      purchase_price_eur_mwh: form.marketingMode === "self_consumption" ? v("purchasePrice") : null,
+      site_load_kw: self ? form.siteLoadKw : null,
+      metering: self ? form.metering : "net",
+      purchase_price_mode: self ? form.purchaseMode : "fixed",
+      purchase_price_eur_mwh: self && form.purchaseMode === "fixed" ? v("purchasePrice") : null,
+      purchase_adder_eur_mwh: self && form.purchaseMode === "spot_plus" ? v("purchaseAdder") : null,
     },
     baseline_on_below_frac: 0.3,
     baseline_off_above_frac: 0.9,
@@ -410,7 +429,10 @@ export function chpFromSite(site: CHPSite, city: City = "Nürnberg", deadline = 
     appliesTo: sub?.applies_to ?? "feed_in",
     marketingMode: site.marketing.mode,
     siteLoadKw: round(mean(site.marketing.site_load_kw) ?? 0, 1) || null,
-    purchasePrice: site.marketing.purchase_price_eur_mwh,
+    metering: site.marketing.metering ?? "net",
+    purchaseMode: site.marketing.purchase_price_mode ?? "fixed",
+    purchasePrice: site.marketing.purchase_price_eur_mwh ?? null,
+    purchaseAdder: site.marketing.purchase_adder_eur_mwh ?? null,
     marketerFee: site.marketing.marketing_fee_eur_mwh,
     deadline,
     eboilerEnabled: !!site.eboiler,

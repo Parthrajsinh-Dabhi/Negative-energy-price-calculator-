@@ -171,7 +171,12 @@ def log_forecast(df: pd.DataFrame, path: Path = LOG_PATH) -> int:
 
 
 def fill_actuals(now=None, path: Path = LOG_PATH) -> int:
-    """Fill ``actual`` (hourly mean day-ahead price) for logged hours that have passed. Returns count filled."""
+    """Fill ``actual`` (hourly mean day-ahead price) for logged hours that have passed. Returns count filled.
+
+    A path given as the first argument (``fill_actuals(log_path)``) is taken as the log path, so a call
+    never reads or writes the real log by mistake."""
+    if isinstance(now, Path):
+        now, path = None, now
     log = _read_log(path)
     if log.empty:
         return 0
