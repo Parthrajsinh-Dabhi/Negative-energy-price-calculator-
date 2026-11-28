@@ -375,12 +375,23 @@ def _default_targets(site) -> dict[str, float]:
 @pytest.mark.parametrize("kind", ["winter", "spring"])
 @pytest.mark.parametrize("name", ["cement_mill", "cold_store", "ev_depot", "chp_1mw", "chp_eboiler"])
 def test_sample_sites_solve_within_5_seconds(name, kind):
+    # CHP samples are solved with the KWKG shadow price the planner starts from (baseline pace on the day
+    # before the horizon): the samples have only 300 subsidised hours left, so a shadow price of 0 would be
+    # a situation the planner never solves (and the spring e-boiler case is a hard MILP at shadow 0).
+    from core.baselines import baseline
+    from core.rules import subsidy_shadow_price
+    import datetime as dt
     site = sample_sites()[name]
     inp = prepare_inputs(site, sample_prices(kind))
     assert len(inp.index) == 192
     targets = _default_targets(site)
+    shadow = 0.0
+    if isinstance(site, CHPSite):
+        pace = baseline(site, inp).schedule["subsidised_kw"].sum() * DT_H / site.chp.p_el_max_kw / 2.0
+        today = dt.date(2026, 11, 27) if kind == "winter" else dt.date(2026, 5, 1)
+        shadow, _ = subsidy_shadow_price(site.subsidy, today, pace)
     t0 = time.perf_counter()
-    res = optimise(site, inp, end_targets=targets)
+    res = optimise(site, inp, end_targets=targets, subsidy_shadow_eur_mwh=shadow)
     elapsed = time.perf_counter() - t0
     assert res.status == "optimal", res.warnings
     assert elapsed < 5.0, f"{name}/{kind} took {elapsed:.2f} s"

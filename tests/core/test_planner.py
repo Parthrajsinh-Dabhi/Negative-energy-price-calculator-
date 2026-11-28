@@ -87,8 +87,9 @@ def test_consumer_report_by_hand():
         "reason_de": "Günstige Stunden: im Schnitt 25 €/MWh statt 45 €/MWh im Mittel.",
     }]
     assert r.headline_en == "Tomorrow: run Flexible load 00:00–01:00. Saves €4.00 vs. your usual schedule."
-    assert r.headline_de == ("Morgen: Flexible load von 00:00–01:00 laufen lassen. "
+    assert r.headline_de == ("Morgen: Flexible load von 00:00 bis 01:00 laufen lassen. "
                              "Spart 4,00 € gegenüber Ihrem üblichen Fahrplan.")
+    assert r.kept_usual is False and r.saving_note_en == "" and r.comparison.cash_saving_eur == r.comparison.saving_eur
 
     g = {x["key"]: x for x in r.guarantees}
     assert [x["key"] for x in r.guarantees] == ["no_new_peak", "buffer_within", "same_output_as_usual"]
@@ -101,14 +102,24 @@ def test_consumer_report_by_hand():
         {"asset_id": "load", "end_level": 100.0, "usual_end_level": 100.0, "unit": "kWh"}]}}
 
 
-def test_today_wording_and_same_cost():
+def test_today_wording_and_same_cost_keeps_the_usual_schedule():
+    # Flat prices: no plan can be better than usual, so the usual schedule is returned as the plan.
     site = consumer_site()
     flat = prices8([50] * 8)
     r = plan(site, flat, today=dt.date(2026, 3, 10))
-    assert r.headline_en.startswith("Today: ") and r.headline_de.startswith("Heute: ")
-    assert r.headline_en.endswith("Same cost as your usual schedule.")
-    assert r.headline_de.endswith("Kostet so viel wie Ihr üblicher Fahrplan.")
+    assert r.kept_usual and r.comparison.saving_eur == 0.0
+    pd.testing.assert_frame_equal(r.plan.schedule, r.baseline.schedule)
+    assert r.headline_en == "Keep your usual schedule — no better option today."
+    assert r.headline_de == "Üblichen Fahrplan beibehalten – heute gibt es keine bessere Option."
     later = plan(site, flat, today=dt.date(2026, 3, 1))
+    assert later.headline_en == "Keep your usual schedule — no better option for Tue 10 Mar."
+    assert later.headline_de == "Üblichen Fahrplan beibehalten – keine bessere Option für Di., 10.3.."
+    tomorrow = plan(site, flat, today=MONDAY)
+    assert tomorrow.headline_en == "Keep your usual schedule — no better option tomorrow."
+    assert tomorrow.headline_de == "Üblichen Fahrplan beibehalten – morgen gibt es keine bessere Option."
+    normal = plan(site, prices8([10, 20, 30, 40, 50, 60, 70, 80]), today=dt.date(2026, 3, 10))
+    assert normal.headline_en.startswith("Today: ") and normal.headline_de.startswith("Heute: ")
+    later = plan(site, prices8([10, 20, 30, 40, 50, 60, 70, 80]), today=dt.date(2026, 3, 1))
     assert later.headline_en.startswith("Tue 10 Mar: ") and later.headline_de.startswith("Di., 10.3.: ")
 
 
@@ -187,51 +198,73 @@ def test_infeasible_plan_falls_back_to_the_usual_operation(monkeypatch):
 # CHP
 # --------------------------------------------------------------------------------------
 
-def test_chp_report_by_hand():
-    # Plan (test_golden): CHP in the 4 highest-price steps 4-7, total -5.93375 EUR.
+def test_chp_plan_must_leave_the_same_heat_in_the_store_as_usual():
     # Heat-led: store 100, on below 60 / off above 180, -15.625 per step while off, +15.625 while on:
     #   off in steps 0-2 (100 -> 53.125), on from step 3 to the end (5 steps, one start), store ends at 131.25.
     #   gas 5 * 62.5 kWh = 0.3125 MWh * 40 = 12.50 ; CO2 0.3125 * 13.065 = 4.0828 ; start 5.00
     #   revenue 25 kWh * (37 + 147 + 157 + 167 + 177) / 1000 = 17.125 ; subsidy 5 * 25 * 80 / 1000 = 10.00
-    #   total 12.50 + 4.0828 + 5.00 - 17.125 - 10.00 = -5.5422 -> the plan is 0.39 EUR better.
+    #   total 12.50 + 4.0828 + 5.00 - 17.125 - 10.00 = -5.5422.
+    # Before the fix the plan only had to end at the START level (100): it ran 4 steps (01:00-02:00) and
+    # "saved" 0.39 EUR by leaving 31.25 kWh_th less in the store. Now it must end at 131.25 like usual: five
+    # CHP steps are needed and the cheapest feasible five are the usual ones, so no plan beats usual.
     site = chp_site()
     r = plan(site, prices8([-20, 20, 30, 40, 150, 160, 170, 180]), today=MONDAY)
     assert r.role == "chp" and r.compare_to == "heat_led" and r.violations == []
     assert r.baseline.schedule["chp__on"].tolist() == [0, 0, 0, 1, 1, 1, 1, 1]
     assert r.baseline_costs.total_cost_eur == pytest.approx(-5.5422, abs=CENT)
-    assert r.plan_costs.total_cost_eur == pytest.approx(-5.93375, abs=CENT)
-    assert r.comparison.saving_eur == pytest.approx(0.3916, abs=CENT)
-    assert r.end_targets == {"storage": 100.0}
-    assert r.windows == [{
+    assert r.end_targets == {"storage": pytest.approx(131.25)}
+    assert r.kept_usual and r.comparison.saving_eur == 0.0
+    assert r.plan.schedule["chp__on"].tolist() == [0, 0, 0, 1, 1, 1, 1, 1]
+    assert r.headline_en == "Keep your usual schedule — no better option tomorrow."
+    assert r.headline_de == "Üblichen Fahrplan beibehalten – morgen gibt es keine bessere Option."
+    assert "not better than the usual operation" in r.plan.warnings[-1]
+
+
+def test_chp_report_by_hand():
+    # Same site; a 300 EUR/MWh first quarter-hour. Heat-led as above (on from step 3). Plan: CHP in step 0
+    # (300) and steps 4-7: store 100 + 15.625 -> 115.625, -46.875 over steps 1-3 -> 68.75, +62.5 -> 131.25 =
+    # the usual end level. Same fuel, CO2 and subsidy as usual; revenue +25 kWh * (300 - 40) / 1000 = +6.50,
+    # one more start -5.00 -> saving 1.50 EUR.
+    site = chp_site()
+    r = plan(site, prices8([300, 20, 30, 40, 150, 160, 170, 180]), today=MONDAY)
+    assert r.violations == [] and not r.kept_usual
+    assert r.baseline.schedule["chp__on"].tolist() == [0, 0, 0, 1, 1, 1, 1, 1]
+    assert r.plan.schedule["chp__on"].tolist() == [1, 0, 0, 0, 1, 1, 1, 1]
+    assert r.comparison.saving_eur == pytest.approx(1.50, abs=CENT)
+    assert r.end_targets == {"storage": pytest.approx(131.25)}
+    assert r.windows[0] == {
         "asset_id": "chp", "asset_name": "CHP", "asset_name_de": "BHKW",
-        "start": pd.Timestamp("2026-03-10 01:00", tz=TZ), "end": pd.Timestamp("2026-03-10 02:00", tz=TZ),
-        "avg_price_eur_mwh": pytest.approx(165.0), "energy_kwh": pytest.approx(100.0), "reason": "runs: pays",
-        "reason_en": "Running pays: power sells for 165 EUR/MWh on average.",
-        "reason_de": "Laufen lohnt sich: Strom bringt im Schnitt 165 €/MWh.",
-    }]
-    assert r.headline_en == "Tomorrow: run the CHP 01:00–02:00. +€0.39 vs. heat-led operation."
-    assert r.headline_de == "Morgen: BHKW 01:00–02:00. +0,39 € gegenüber wärmegeführt."
+        "start": pd.Timestamp("2026-03-10 00:00", tz=TZ), "end": pd.Timestamp("2026-03-10 00:15", tz=TZ),
+        "avg_price_eur_mwh": pytest.approx(300.0), "energy_kwh": pytest.approx(25.0), "reason": "runs: pays",
+        "reason_en": "Running pays: power sells for 300 EUR/MWh on average.",
+        "reason_de": "Laufen lohnt sich: Strom bringt im Schnitt 300 €/MWh.",
+    }
+    assert r.headline_en == ("Tomorrow: run the CHP 00:00–00:15 and 01:00–02:00. "
+                             "€1.50 better than your usual heat-led operation.")
+    assert r.headline_de == ("Morgen: BHKW von 00:00 bis 00:15 und 01:00 bis 02:00 laufen lassen. "
+                             "1,50 € besser als der übliche wärmegeführte Betrieb.")
     assert r.guarantees == [
         {"key": "storage_within", "ok": True,
-         "params": {"min": 0.0, "max": 200.0, "unit": "kWh_th", "lowest": 37.5, "highest": 100.0}},
+         "params": {"min": 0.0, "max": 200.0, "unit": "kWh_th", "lowest": 68.75, "highest": 131.25}},
         {"key": "heat_covered", "ok": True, "params": {"unmet_kwh_th": 0.0}},
         {"key": "same_output_as_usual", "ok": True,
-         "params": {"end_level": 100.0, "target_end_level": 100.0, "unit": "kWh_th"}},
+         "params": {"end_level": 131.25, "target_end_level": 131.25, "unit": "kWh_th"}},
     ]
-    # cap far away: 9,000 h left, the 2-hour horizon projects 15 h/day * 298 days = 4,470 h
+    # cap far away: 9,000 h left; the plan's pace (5 subsidised steps in 2 h = 15 h/day) * 298 days = 4,470 h
     assert r.shadow_price_eur_mwh == 0.0 and "does not bind" in r.shadow_price_note
-    assert r.subsidy_status == {"cap_hours": 10000.0, "used_ytd": 1000.0, "remaining": 9000.0, "plan_hours": 1.0,
+    assert r.subsidy_status == {"cap_hours": 10000.0, "used_ytd": 1000.0, "remaining": 9000.0, "plan_hours": 1.25,
                                 "projected_year_end": pytest.approx(5470.0), "shadow_price_eur_mwh": 0.0,
                                 "note": r.shadow_price_note}
 
 
-def test_chp_shadow_price_comes_from_the_baseline_pace():
+def test_chp_shadow_price_starts_from_the_baseline_pace():
     site = sample_sites()["chp_1mw"]
     today = dt.date(2026, 11, 27)
     r = plan(site, sample_prices("winter"), today=today)
     flh_per_day = r.baseline.schedule["subsidised_kw"].sum() * DT_H / 1000.0 / 2.0  # 2-day horizon
     expected, note = subsidy_shadow_price(site.subsidy, today, flh_per_day)
     assert expected > 0  # 300 h left for 35 days of heat-led running
+    # the plan runs at about the same pace, so the fixed point keeps the first value
     assert r.shadow_price_eur_mwh == pytest.approx(expected) and r.shadow_price_note == note
     s = r.subsidy_status
     assert s["cap_hours"] == 3300 and s["used_ytd"] == 3000 and s["remaining"] == 300
@@ -269,13 +302,14 @@ def test_chp_with_eboiler_and_measured_temperature():
     assert a["temperature"] == {"key": "temperature", "value": pytest.approx(0.0), "unit": "degC (mean)",
                                 "source": "Open-Meteo forecast (test)", "as_of": "2026-05-01T10:00:00+00:00",
                                 "user_set": False}
-    assert a["purchase_price"]["value"] == 180.0 and a["eboiler_extra_charges"]["value"] == 25.0
+    assert "purchase_price" not in a and a["purchase_adder"]["value"] == 60.0 and a["metering"]["value"] == "net"
+    assert a["eboiler_extra_charges"]["value"] == 25.0
     eboiler = [b for b in r.windows if b["asset_id"] == "eboiler"]
     assert eboiler, "the e-boiler should replace the gas boiler around the cheap midday prices"
     # power + 25 EUR/MWh charges is cheaper than gas-boiler heat (49.95 + 13.065) / 0.92 = 68.5 EUR/MWh_th
     assert all(b["avg_price_eur_mwh"] + 25.0 < (49.95 + 0.201 * 65) / 0.92 * 0.99 for b in eboiler)
     assert all(b["reason"] == "runs: cheaper than gas" and b["asset_name_de"] == "E-Kessel" for b in eboiler)
-    assert "E-Kessel" in r.headline_de and "electric boiler" in r.headline_en
+    assert "E-Kessel statt Gaskessel" in r.headline_de and "electric boiler instead of gas" in r.headline_en
 
 
 @pytest.mark.parametrize("key", ["cement_mill", "cold_store", "ev_depot", "chp_1mw", "chp_eboiler"])
@@ -320,8 +354,9 @@ def test_euro_format(amount, en, de):
 
 def test_time_ranges():
     t = lambda s: pd.Timestamp(s, tz=TZ)  # noqa: E731
-    assert planner._time_range(t("2026-11-28 09:00"), t("2026-11-28 17:00"), False, "de") == "09:00–17:00"
+    assert planner._time_range(t("2026-11-28 09:00"), t("2026-11-28 17:00"), False, "de") == "09:00 bis 17:00"
+    assert planner._time_range(t("2026-11-28 09:00"), t("2026-11-28 17:00"), False, "en") == "09:00–17:00"
     assert planner._time_range(t("2026-11-28 22:00"), t("2026-11-29 00:00"), False, "en") == "22:00–24:00"
     assert planner._time_range(t("2026-11-28 22:00"), t("2026-11-29 06:00"), True, "en") == "Sat 22:00–Sun 06:00"
-    assert planner._time_range(t("2026-11-28 00:00"), t("2026-11-30 00:00"), True, "de") == "Sa 00:00–So 24:00"
-    assert planner._time_range(t("2026-11-29 01:00"), t("2026-11-29 05:00"), True, "de") == "So 01:00–05:00"
+    assert planner._time_range(t("2026-11-28 00:00"), t("2026-11-30 00:00"), True, "de") == "Sa 00:00 bis So 24:00"
+    assert planner._time_range(t("2026-11-29 01:00"), t("2026-11-29 05:00"), True, "de") == "So 01:00 bis 05:00"

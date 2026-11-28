@@ -4,10 +4,11 @@
 2. Starts are exactly the off -> on switches of the rounded on-states.
 3. Objective vs. economics: with shadow price 0 and no penalty active,
    |objective_eur - evaluate().total_cost_eur - 0.01 EUR * starts| < 0.01 EUR.
-4. The plan is never worse than the usual operation beyond the solver's MIP gap. With a KWKG
-   shadow price s the optimiser minimises cost + s * subsidised MWh, so the bound is
-   plan + s * S_plan <= baseline + s * S_baseline + top-up, where top-up is the gas-boiler heat a
-   heat-led baseline would need to end with the store at its start level (the plan's end target).
+4. The plan is never worse than the usual operation: the economic saving (cash + the KWKG-hours value
+   s * (S_baseline - S_plan) at the shadow price s the optimiser used) is either 0 (the usual schedule
+   was kept) or at least planner.SAME_COST_EUR. The plan ends where the usual operation ends (CHP heat
+   store, consumer buffers), so no top-up term is needed. Without the keep-usual rule the optimiser's
+   own result is within the MIP gap of the baseline.
 5. One optimiser solve takes < 5 s.
 """
 
@@ -21,15 +22,13 @@ import pytest
 from core.checks import check_schedule
 from core.economics import evaluate
 from core.models import CHPSite, ConsumerSite
-from core.optimiser import START_TIE_BREAK_EUR, optimise
-from core.planner import plan
-from core.rules import boiler_heat_cost_eur_per_mwh_th
+from core.optimiser import START_TIE_BREAK_EUR, _gaps, optimise
+from core.planner import SAME_COST_EUR, plan
 from core.samples import sample_prices, sample_sites
 from core.timegrid import DT_H
 
 SAMPLES = ["cement_mill", "cold_store", "ev_depot", "chp_1mw", "chp_eboiler"]
 SEASONS = {"winter": dt.date(2026, 11, 27), "spring": dt.date(2026, 5, 1)}
-MIP_GAP = 0.005  # optimise() default
 
 
 def _units(site) -> list[tuple[str, int]]:
@@ -50,12 +49,10 @@ def _subsidised_mwh(schedule) -> float:
 
 
 def _gap_tolerance(site, report, objective: float) -> float:
-    """What the solver may leave on the table: relative gap, the CHP absolute gap, tie-breaks."""
-    tol = MIP_GAP * max(1.0, abs(objective)) + START_TIE_BREAK_EUR * (
+    """What the solver may leave on the table: the gaps of core.optimiser._gaps, tie-breaks."""
+    rel, gap_abs = _gaps(site, report.inputs, None)
+    tol = rel * max(1.0, abs(objective)) + gap_abs + START_TIE_BREAK_EUR * (
         _starts(site, report.plan.schedule) + _starts(site, report.baseline.schedule)) + 0.01
-    if isinstance(site, CHPSite):
-        heat_mwh = float(report.inputs.heat_demand_kw_th.sum()) * DT_H / 1000.0
-        tol += MIP_GAP * heat_mwh * boiler_heat_cost_eur_per_mwh_th(site.fuel, site.boiler)
     return tol
 
 
@@ -98,15 +95,21 @@ def test_objective_matches_economics_without_shadow_price(case):
 def test_plan_is_not_worse_than_the_usual_operation(case):
     site, r = case
     s = r.shadow_price_eur_mwh
-    plan_side = r.plan_costs.total_cost_eur + s * _subsidised_mwh(r.plan.schedule)
-    base_side = r.baseline_costs.total_cost_eur + s * _subsidised_mwh(r.baseline.schedule)
+    economic = (r.baseline_costs.total_cost_eur - r.plan_costs.total_cost_eur)
+    assert economic == pytest.approx(r.comparison.saving_eur)
+    cash = evaluate(site, r.inputs, r.baseline.schedule).total_cost_eur - evaluate(
+        site, r.inputs, r.plan.schedule).total_cost_eur
+    kwk = s * (_subsidised_mwh(r.baseline.schedule) - _subsidised_mwh(r.plan.schedule))
+    assert economic == pytest.approx(cash + kwk, abs=1e-6)
+    assert (r.kept_usual and economic == 0.0) or economic >= SAME_COST_EUR
     if isinstance(site, CHPSite):
-        end = float(r.baseline.schedule["storage__level_kwh"].iloc[-1])
-        top_up_mwh = max(0.0, r.end_targets["storage"] - end) / 1000.0
-        base_side += top_up_mwh * boiler_heat_cost_eur_per_mwh_th(site.fuel, site.boiler) * 1.01
-    assert plan_side <= base_side + _gap_tolerance(site, r, plan_side)
-    if s == 0.0:
-        assert r.comparison.saving_eur >= -_gap_tolerance(site, r, plan_side)
+        assert r.end_targets["storage"] == pytest.approx(min(max(
+            float(r.baseline.schedule["storage__level_kwh"].iloc[-1]), site.storage.min_kwh), site.storage.max_level))
+    # the optimiser's own result (before the keep-usual rule) is within the MIP gap of the baseline
+    raw = optimise(site, r.inputs, end_targets=r.end_targets, subsidy_shadow_eur_mwh=s)
+    raw_side = evaluate(site, r.inputs, raw.schedule).total_cost_eur + s * _subsidised_mwh(raw.schedule)
+    base_side = r.baseline_costs.total_cost_eur + s * _subsidised_mwh(r.baseline.schedule)
+    assert raw_side <= base_side + _gap_tolerance(site, r, raw_side)
 
 
 def test_solve_is_fast(case):

@@ -4,21 +4,40 @@
 user_set=()) -> PlanReport` runs, in this order:
 
 1. `prepare_inputs` (horizon = the given prices) and the site's usual operation (`baseline`).
-2. CHP only: the KWKG shadow price `rules.subsidy_shadow_price(subsidy, today, expected_flh_per_day)`
-   with `expected_flh_per_day = baseline subsidised kWh / p_el_max / horizon days`.
-3. `optimise` with explicit end targets, so the plan delivers the same service as the usual operation:
+2. `optimise` with explicit end targets, so the plan delivers the same service as the usual operation:
    consumer buffers end at least at the baseline's end level (clipped to the buffer limits), a battery
-   at its start soc, the CHP heat store at its start level. If the optimiser finds no plan
-   (infeasible / error), the report shows the usual operation as the plan (saving 0) with a warning.
-4. `compare` (economics: the only source of euros), `explain_steps`, `check_schedule` with the same end
-   targets (must be empty), `schedule_notes`.
+   at its start soc, the CHP heat store at the heat-led baseline's end level (clipped to the store
+   limits). Plan and usual operation therefore leave the same heat in the store; neither is charged
+   for heat the other does not deliver (the backtest uses the same rule). If the optimiser finds no
+   plan (infeasible / error), the report shows the usual operation as the plan (saving 0) with a warning.
+   CHP with KWKG: the shadow price `rules.subsidy_shadow_price(subsidy, today, expected_flh_per_day)` is
+   a fixed point: first from the baseline's pace (subsidised kWh / p_el_max / horizon days), then
+   from the PLAN's pace, re-solving until the value moves by <= 1 EUR/MWh (at most 3 solves). The
+   pace is damped (average of the pace used and the plan's pace), because the plan's use of hours can
+   jump when the shadow price crosses the point where feeding in stops paying, and a plain iteration
+   would oscillate. A re-solve that is not optimal within 4 s is discarded (the previous plan stays).
+   The reported shadow price is the one the final plan was solved with; `subsidy_status.projected_year_end`
+   uses the plan's pace.
+3. `compare` (economics: the only source of euros) with the shadow price: extra subsidised MWh of the
+   plan vs. usual are valued at the shadow price in the labelled non-cash component "kwk_hours_value",
+   so the saving is the economic saving; `explain_steps`, `check_schedule` with the same end targets
+   (must be empty), `schedule_notes`.
+4. Never recommend a worse plan: if the saving is below SAME_COST_EUR (0.50 EUR, i.e. the plan is not
+   better than usual), the usual schedule is returned as the plan (`kept_usual` True, saving 0) and the
+   headline says "Keep your usual schedule — no better option tomorrow." (DE: "Üblichen Fahrplan
+   beibehalten – morgen gibt es keine bessere Option.").
 5. Optional `price_bands` (DataFrame with columns p10 and p90 on the price index; NaN = published
    step, the price itself is used): plan and baseline schedules are re-priced at P10 and at P90
    (same decisions; KWKG surcharge dropped in steps whose band price is <= 0) and
    `comparison.saving_range_eur = (lowest, highest)` of the two savings.
 6. The answer: run blocks (`windows`), `guarantees`, `assumptions` and a one-sentence headline in
-   English and German ("Morgen: Raw mill 1 von 09:00–17:00 laufen lassen. Spart 540 € gegenüber
-   Ihrem üblichen Fahrplan.").
+   English and German ("Morgen: Rohmühle 1 von 09:00 bis 17:00 laufen lassen. Spart 540 € gegenüber
+   Ihrem üblichen Fahrplan."; German names from BufferedLoad.name_de). CHP: "Run the CHP 06:00–09:30 ..."
+   / "BHKW von 06:00 bis 09:30 laufen lassen"; when the CHP runs the same hours as usual the headline
+   says so and names what differs (e-boiler instead of gas, adjusted output, boiler timing).
+   Self-consumption with metering "full_feed_in" adds "Assumes full feed-in with separate metering."
+   `saving_note_en` / `saving_note_de`: one plain sentence explaining the KWKG-hours component (empty
+   when there is none).
 
 Block (`windows`) dict: asset_id, asset_name, asset_name_de, start, end (pd.Timestamp, end exclusive),
 avg_price_eur_mwh (energy-weighted), energy_kwh, reason (label), reason_en, reason_de. Units:
@@ -30,7 +49,8 @@ Guarantee dict: key, ok, params. Consumer: `no_new_peak` {peak_kw, current_annua
 `high_load_avoided` (only with high-load windows) {max_import_kw, steps_over},
 `same_output_as_usual` {assets: [{asset_id, end_level, usual_end_level, unit}]}.
 CHP: `storage_within` {min, max, unit, lowest, highest}, `heat_covered` {unmet_kwh_th},
-`same_output_as_usual` {end_level, target_end_level, unit} (heat store ends at least where it started).
+`same_output_as_usual` {end_level, target_end_level, unit} (heat store ends at least where the usual
+operation ends).
 
 Assumption dict: key, value, unit, source, as_of, user_set. `user_set` names the keys the user typed
 (e.g. from the setup form); those get source "your input" and as_of = today. Everything else carries
@@ -51,7 +71,7 @@ import pandas as pd
 
 from core.baselines import baseline
 from core.checks import check_schedule, schedule_notes
-from core.economics import compare, evaluate, explain_steps
+from core.economics import KWK_HOURS_COMPONENT, compare, evaluate, explain_steps
 from core.inputs import prepare_inputs
 from core.models import CHPSite, Comparison, ConsumerSite, CostBreakdown, PlanInputs, PlanResult
 from core.optimiser import optimise
@@ -63,8 +83,12 @@ from core.rules import (
 from core.timegrid import DT_H, STEP, TZ, ensure_berlin, local_dates, to_15min
 
 ACTIVE_KW = 1e-6  # a unit counts as running above this power
-SAME_COST_EUR = 0.5  # |saving| below this is reported as "same cost"
+SAME_COST_EUR = 0.5  # a plan must save at least this much, otherwise the usual schedule is kept
 MAX_BLOCKS_IN_HEADLINE = 3
+SHADOW_MAX_SOLVES = 3       # KWKG shadow-price fixed point: at most this many optimiser solves
+SHADOW_STABLE_EUR_MWH = 1.0  # ... stop when the shadow price moves by no more than this
+SHADOW_RESOLVE_TIME_LIMIT_S = 4.0  # re-solves of the fixed point that need longer are not used
+GERMAN_VERBS = ("laden", "kühlen", "mahlen", "pumpen", "heizen", "füllen")  # name_de already ends with a verb
 
 USER_INPUT_SOURCE = "your input"
 DEFAULT_SOURCE = "default value of the site setup (not entered by you), please check"
@@ -96,6 +120,9 @@ class PlanReport:
     guarantees: list[dict]
     assumptions: list[dict]
     subsidy_status: Optional[dict]     # CHP with KWKG: cap/used/remaining/projected hours and shadow price
+    kept_usual: bool = False           # the plan was not better than usual: the usual schedule is the plan
+    saving_note_en: str = ""           # one plain sentence on the KWKG-hours component ("" if none)
+    saving_note_de: str = ""
 
 
 def plan(site: ConsumerSite | CHPSite, prices: pd.Series, *, temperature_c: Optional[pd.Series] = None,
@@ -119,20 +146,30 @@ def plan(site: ConsumerSite | CHPSite, prices: pd.Series, *, temperature_c: Opti
     today_d = _as_date(today)
 
     base = baseline(site, inputs)
-    shadow, shadow_note, flh_per_day = _shadow_price(site, inputs, base, today_d)
     targets = _end_targets(site, base)
-    result = optimise(site, inputs, end_targets=targets, subsidy_shadow_eur_mwh=shadow)
+    result, shadow, shadow_note = _solve(site, inputs, base, targets, today_d)
     if result.status in ("infeasible", "error"):
         result = PlanResult(schedule=base.schedule.copy(), status=result.status, kind="plan", objective_eur=None,
                             solve_seconds=result.solve_seconds,
                             warnings=result.warnings + ["The usual operation is shown instead of a plan."])
 
-    comparison = compare(site, inputs, result, base)
+    comparison = compare(site, inputs, result, base, subsidy_shadow_eur_mwh=shadow)
+    kept_usual = result.status not in ("infeasible", "error") and comparison.saving_eur < SAME_COST_EUR
+    if kept_usual:
+        result = PlanResult(schedule=base.schedule.copy(), status=result.status, kind="plan",
+                            objective_eur=result.objective_eur, solve_seconds=result.solve_seconds,
+                            warnings=result.warnings + [
+                                f"The best plan found is not better than the usual operation "
+                                f"(saving {comparison.saving_eur:,.2f} EUR); the usual schedule is kept."])
+        comparison = compare(site, inputs, result, base, subsidy_shadow_eur_mwh=shadow)
     if price_bands is not None:
-        comparison.saving_range_eur = _saving_range(site, inputs, result.schedule, base.schedule, price_bands)
+        comparison.saving_range_eur = _saving_range(site, inputs, result.schedule, base.schedule, price_bands,
+                                                    shadow=shadow)
     steps = explain_steps(site, inputs, result.schedule)
     windows = _blocks(site, inputs, result.schedule, steps)
-    headline_en, headline_de = _headlines(site, inputs, result, comparison, windows, today_d)
+    headline_en, headline_de = _headlines(site, inputs, result, base, comparison, windows, today_d, kept_usual)
+    note_en, note_de = _saving_notes(comparison, shadow)
+    flh_per_day = _flh_per_day(site, inputs, result.schedule)
     return PlanReport(
         site_name=site.name, role=site.role, inputs=inputs, plan=result, baseline=base, comparison=comparison,
         plan_costs=comparison.plan, baseline_costs=comparison.baseline, steps=steps,
@@ -144,6 +181,7 @@ def plan(site: ConsumerSite | CHPSite, prices: pd.Series, *, temperature_c: Opti
         guarantees=_guarantees(site, result.schedule, base.schedule, targets),
         assumptions=_assumptions(site, inputs, temperature_c, today_d, set(user_set)),
         subsidy_status=_subsidy_status(site, inputs, result.schedule, today_d, flh_per_day, shadow, shadow_note),
+        kept_usual=kept_usual, saving_note_en=note_en, saving_note_de=note_de,
     )
 
 
@@ -164,22 +202,55 @@ def _flags_on_grid(flags: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
     return (on_grid.fillna(0.0) > 0.5).rename("price_is_forecast")
 
 
-def _shadow_price(site, inputs: PlanInputs, base: PlanResult, today: dt.date) -> tuple[float, str, float]:
-    """(shadow price EUR/MWh, note, expected subsidised full-load hours per day from the baseline)."""
-    if not isinstance(site, CHPSite):
-        return 0.0, "", 0.0
+def _flh_per_day(site, inputs: PlanInputs, sch: pd.DataFrame) -> float:
+    """Subsidised full-load hours per day of a schedule (0 for consumer sites)."""
+    if not isinstance(site, CHPSite) or not len(inputs.index):
+        return 0.0
     days = len(inputs.index) * DT_H / 24.0
-    flh_per_day = float(base.schedule["subsidised_kw"].sum()) * DT_H / site.chp.p_el_max_kw / days
-    value, note = subsidy_shadow_price(site.subsidy, today, flh_per_day)
-    return value, note, flh_per_day
+    return float(sch["subsidised_kw"].sum()) * DT_H / site.chp.p_el_max_kw / days
+
+
+def _solve(site, inputs: PlanInputs, base: PlanResult, targets: dict[str, float],
+           today: dt.date) -> tuple[PlanResult, float, str]:
+    """optimise() with the KWKG shadow price as a fixed point (see the module docstring).
+
+    Returns (plan, shadow price the plan was solved with, its note). Consumer sites: one solve, (.., 0, "").
+    """
+    if not isinstance(site, CHPSite):
+        return optimise(site, inputs, end_targets=targets), 0.0, ""
+    pace = _flh_per_day(site, inputs, base.schedule)
+    shadow, note = subsidy_shadow_price(site.subsidy, today, pace)
+    result = optimise(site, inputs, end_targets=targets, subsidy_shadow_eur_mwh=shadow)
+    for _ in range(SHADOW_MAX_SOLVES - 1):
+        if result.status in ("infeasible", "error"):
+            break
+        plan_pace = _flh_per_day(site, inputs, result.schedule)
+        new, plan_note = subsidy_shadow_price(site.subsidy, today, plan_pace)
+        if abs(new - shadow) <= SHADOW_STABLE_EUR_MWH:
+            if abs(new - shadow) < 0.05:
+                note = plan_note  # same value: explain it with the plan's own pace
+            break
+        # Damped: the plan's use of hours can jump when the shadow price crosses the point where exporting
+        # stops paying, and a plain iteration then oscillates between two values.
+        pace = 0.5 * (pace + plan_pace)
+        new, new_note = subsidy_shadow_price(site.subsidy, today, pace)
+        if abs(new - shadow) <= SHADOW_STABLE_EUR_MWH:
+            break
+        candidate = optimise(site, inputs, end_targets=targets, subsidy_shadow_eur_mwh=new,
+                             time_limit_s=SHADOW_RESOLVE_TIME_LIMIT_S)
+        if candidate.status != "optimal":
+            break  # a re-solve that does not finish in time is not used; keep the previous plan
+        result, shadow, note = candidate, new, new_note
+    return result, shadow, note
 
 
 def _end_targets(site, base: PlanResult) -> dict[str, float]:
-    """Same service as the usual operation: baseline end levels (consumer), start levels (battery, CHP store)."""
+    """Same service as the usual operation: baseline end levels (consumer buffers, CHP heat store), the
+    battery's start soc; clipped to the limits."""
+    sch = base.schedule
     if isinstance(site, CHPSite):
         st = site.storage
-        return {"storage": float(np.clip(st.level_start_kwh, st.min_kwh, st.max_level))}
-    sch = base.schedule
+        return {"storage": float(np.clip(sch["storage__level_kwh"].iloc[-1], st.min_kwh, st.max_level))}
     targets = {a.id: float(np.clip(sch[f"{a.id}__level"].iloc[-1], a.level_min, a.level_max)) for a in site.assets}
     if site.battery is not None:
         b = site.battery
@@ -192,8 +263,11 @@ def _end_targets(site, base: PlanResult) -> dict[str, float]:
 # --------------------------------------------------------------------------------------
 
 def _saving_range(site, inputs: PlanInputs, plan_sch: pd.DataFrame, base_sch: pd.DataFrame,
-                  bands: pd.DataFrame) -> tuple[float, float]:
-    """(lowest, highest) saving with plan and baseline re-priced at the P10 and P90 bands."""
+                  bands: pd.DataFrame, shadow: float = 0.0) -> tuple[float, float]:
+    """(lowest, highest) saving with plan and baseline re-priced at the P10 and P90 bands.
+
+    Like `saving_eur`, the range is the economic saving: with a KWKG shadow price the extra subsidised
+    MWh of the plan are charged at that price (the non-cash component "kwk_hours_value")."""
     missing = [c for c in ("p10", "p90") if c not in bands.columns]
     if missing:
         raise ValueError(f"price_bands needs the columns p10 and p90 (missing: {', '.join(missing)})")
@@ -201,17 +275,26 @@ def _saving_range(site, inputs: PlanInputs, plan_sch: pd.DataFrame, base_sch: pd
     for col in ("p10", "p90"):
         band = to_15min(pd.Series(bands[col], dtype=float)).reindex(inputs.index)
         priced = dataclasses.replace(inputs, price_eur_mwh=band.fillna(inputs.price_eur_mwh).rename("price_eur_mwh"))
-        savings.append(_cost_at(site, priced, base_sch) - _cost_at(site, priced, plan_sch))
+        base_cost, base_sub = _cost_at(site, priced, base_sch)
+        plan_cost, plan_sub = _cost_at(site, priced, plan_sch)
+        kwk_value = 0.0
+        if (isinstance(site, CHPSite) and shadow > 0 and site.subsidy is not None and site.subsidy.enabled):
+            kwk_value = shadow * (plan_sub - base_sub) * DT_H / 1000.0
+        savings.append(base_cost - plan_cost - kwk_value)
     return float(min(savings)), float(max(savings))
 
 
-def _cost_at(site, inputs: PlanInputs, schedule: pd.DataFrame) -> float:
-    """Total cost of fixed decisions at other prices; no KWKG surcharge where that price is <= 0."""
+def _cost_at(site, inputs: PlanInputs, schedule: pd.DataFrame) -> tuple[float, float]:
+    """(total cost, subsidised kW summed over steps) of fixed decisions at other prices; no KWKG
+    surcharge where that price is <= 0."""
     sch = schedule
+    subsidised = 0.0
     if isinstance(site, CHPSite):
         sch = schedule.copy()
         sch.loc[inputs.price_eur_mwh.to_numpy() <= 0, "subsidised_kw"] = 0.0
-    return evaluate(site, inputs, sch).total_cost_eur
+        if "subsidised_kw" in sch:
+            subsidised = float(pd.to_numeric(sch["subsidised_kw"], errors="coerce").fillna(0.0).sum())
+    return evaluate(site, inputs, sch).total_cost_eur, subsidised
 
 
 # --------------------------------------------------------------------------------------
@@ -222,7 +305,7 @@ def _units(site, sch: pd.DataFrame, steps: pd.DataFrame) -> list[dict]:
     """Every unit whose run blocks are shown: id, names, power per step and a reason label per step."""
     n = len(sch)
     if isinstance(site, ConsumerSite):
-        units = [{"id": a.id, "name": a.name, "name_de": a.name, "kw": sch[f"{a.id}__p_kw"].to_numpy(dtype=float),
+        units = [{"id": a.id, "name": a.name, "name_de": a.name_de or a.name, "kw": sch[f"{a.id}__p_kw"].to_numpy(dtype=float),
                   "reason": steps[f"{a.id}__reason"].to_numpy()} for a in site.assets]
         if site.battery is not None:
             units += [
@@ -385,7 +468,11 @@ def _assumptions(site, inputs: PlanInputs, temperature_c: Optional[pd.Series], t
     mk = site.marketing
     add("marketing_fee", mk.marketing_fee_eur_mwh, "EUR/MWh")
     if mk.mode == "self_consumption":
-        add("purchase_price", mk.purchase_price_eur_mwh, "EUR/MWh")
+        add("metering", mk.metering, "net = power used on site first; full_feed_in = all power sold, load bought")
+        if mk.purchase_price_mode == "spot_plus":
+            add("purchase_adder", mk.purchase_adder_eur_mwh, "EUR/MWh on top of the day-ahead price")
+        else:
+            add("purchase_price", mk.purchase_price_eur_mwh, "EUR/MWh")
     if site.eboiler is not None:
         add("eboiler_extra_charges", site.eboiler.extra_charges_eur_mwh, "EUR/MWh")
     temp = inputs.temperature_c
@@ -400,7 +487,7 @@ def _assumptions(site, inputs: PlanInputs, temperature_c: Optional[pd.Series], t
 
 def _subsidy_status(site, inputs: PlanInputs, sch: pd.DataFrame, today: dt.date, flh_per_day: float,
                     shadow: float, note: str) -> Optional[dict]:
-    """KWKG hours: cap, used before the plan, used by the plan, projection to 31 Dec at the usual pace."""
+    """KWKG hours: cap, used before the plan, used by the plan, projection to 31 Dec at the plan's pace."""
     if not isinstance(site, CHPSite) or site.subsidy is None or not site.subsidy.enabled:
         return None
     sub = site.subsidy
@@ -449,18 +536,19 @@ def _horizon_label(dates: list[dt.date], today: dt.date, lang: str) -> str:
 
 
 def _time_range(start: pd.Timestamp, end: pd.Timestamp, multi_day: bool, lang: str) -> str:
-    """'09:00–17:00'; with several days 'Sat 22:00–Sun 06:00'; an end at midnight is shown as 24:00
-    of the day of the block's last step."""
+    """'09:00–17:00' (German '09:00 bis 17:00'); with several days 'Sat 22:00–Sun 06:00'; an end at
+    midnight is shown as 24:00 of the day of the block's last step."""
     last = end - STEP
     at_midnight = end.date() != last.date()
     end_day, end_txt = (last, "24:00") if at_midnight else (end, f"{end:%H:%M}")
+    dash = "–" if lang == "en" else " bis "
     if not multi_day:
-        return f"{start:%H:%M}–{end_txt}"
+        return f"{start:%H:%M}{dash}{end_txt}"
     wd = _WEEKDAYS[lang]
     first = f"{wd[start.weekday()]} {start:%H:%M}"
     if end_day.date() == start.date():
-        return f"{first}–{end_txt}"
-    return f"{first}–{wd[end_day.weekday()]} {end_txt}"
+        return f"{first}{dash}{end_txt}"
+    return f"{first}{dash}{wd[end_day.weekday()]} {end_txt}"
 
 
 def _join(parts: list[str], lang: str) -> str:
@@ -472,8 +560,8 @@ def _join(parts: list[str], lang: str) -> str:
     return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + f" {word} {shown[-1]}"
 
 
-def _headlines(site, inputs: PlanInputs, result: PlanResult, cmp: Comparison, blocks: list[dict],
-               today: dt.date) -> tuple[str, str]:
+def _headlines(site, inputs: PlanInputs, result: PlanResult, base: PlanResult, cmp: Comparison,
+               blocks: list[dict], today: dt.date, kept_usual: bool = False) -> tuple[str, str]:
     index = ensure_berlin(pd.DatetimeIndex(inputs.index))
     dates = sorted(set(local_dates(index)))
     multi = len(dates) > 1
@@ -484,11 +572,31 @@ def _headlines(site, inputs: PlanInputs, result: PlanResult, cmp: Comparison, bl
             out.append(f"{when}: no better plan found, keep your usual operation." if lang == "en"
                        else f"{when}: kein besserer Plan gefunden, bitte wie üblich fahren.")
             continue
+        if kept_usual:
+            out.append(_keep_usual_headline(dates, today, lang))
+            continue
         if isinstance(site, ConsumerSite):
             out.append(_consumer_headline(site, blocks, cmp, when, multi, lang))
         else:
-            out.append(_chp_headline(site, blocks, cmp, when, multi, lang))
+            out.append(_chp_headline(site, result.schedule, base.schedule, blocks, cmp, when, multi, lang))
     return out[0], out[1]
+
+
+def _keep_usual_headline(dates: list[dt.date], today: dt.date, lang: str) -> str:
+    """'Keep your usual schedule — no better option tomorrow.' (today / for <day>)."""
+    first, last = dates[0], dates[-1]
+    if first == last and first == today + dt.timedelta(days=1):
+        when_en, when_de = "tomorrow", "morgen"
+    elif first == last and first == today:
+        when_en, when_de = "today", "heute"
+    else:
+        label = _horizon_label(dates, today, lang)
+        when_en, when_de = f"for {label}", f"für {label}"
+    if lang == "en":
+        return f"Keep your usual schedule — no better option {when_en}."
+    if when_de in ("morgen", "heute"):
+        return f"Üblichen Fahrplan beibehalten – {when_de} gibt es keine bessere Option."
+    return f"Üblichen Fahrplan beibehalten – keine bessere Option {when_de}."
 
 
 def _unit_times(blocks: list[dict], unit_id: str, multi: bool, lang: str) -> list[str]:
@@ -510,8 +618,12 @@ def _consumer_headline(site: ConsumerSite, blocks: list[dict], cmp: Comparison, 
         if lang == "en":
             parts.append(f"run {a.name} {_join(times, lang)}" if times else f"{a.name} does not need to run")
         else:
-            parts.append(f"{a.name} von {_join(times, lang)} laufen lassen" if times
-                         else f"{a.name} muss nicht laufen")
+            name = a.name_de or a.name
+            has_verb = name.split()[-1].lower() in GERMAN_VERBS if name.split() else False
+            if times:
+                parts.append(f"{name} von {_join(times, lang)}" + ("" if has_verb else " laufen lassen"))
+            else:
+                parts.append(f"{name}: nicht nötig" if has_verb else f"{name} muss nicht laufen")
     action = "; ".join(parts) if parts else ("nothing to shift" if lang == "en" else "nichts zu verschieben")
     s = cmp.saving_eur
     if lang == "en":
@@ -531,17 +643,68 @@ def _consumer_headline(site: ConsumerSite, blocks: list[dict], cmp: Comparison, 
     return f"{when}: {action}. {money}"
 
 
-def _chp_headline(site: CHPSite, blocks: list[dict], cmp: Comparison, when: str, multi: bool, lang: str) -> str:
+def _chp_difference(plan_sch: pd.DataFrame, base_sch: pd.DataFrame, blocks: list[dict], multi: bool,
+                    lang: str) -> str:
+    """What differs from usual when the CHP runs the same hours ('' if nothing visible)."""
+    eboiler = _unit_times(blocks, "eboiler", multi, lang)
+    if eboiler:
+        return ""  # named separately in the headline
+    if (np.abs(plan_sch["chp__p_el_kw"].to_numpy(dtype=float) - base_sch["chp__p_el_kw"].to_numpy(dtype=float))
+            > 1.0).any():
+        return " with adjusted output" if lang == "en" else " mit angepasster Leistung"
+    if (np.abs(plan_sch["boiler__q_kw_th"].to_numpy(dtype=float) - base_sch["boiler__q_kw_th"].to_numpy(dtype=float))
+            > 1.0).any():
+        return "; gas boiler at different times" if lang == "en" else "; Gaskessel zu anderen Zeiten"
+    return ""
+
+
+def _chp_headline(site: CHPSite, plan_sch: pd.DataFrame, base_sch: pd.DataFrame, blocks: list[dict],
+                  cmp: Comparison, when: str, multi: bool, lang: str) -> str:
     chp = _unit_times(blocks, "chp", multi, lang)
     eboiler = _unit_times(blocks, "eboiler", multi, lang)
+    same_hours = bool(np.array_equal(plan_sch["chp__on"].to_numpy() > 0.5, base_sch["chp__on"].to_numpy() > 0.5))
+    diff = _chp_difference(plan_sch, base_sch, blocks, multi, lang) if same_hours else ""
+    s = cmp.saving_eur
+    full_feed_in = site.marketing.mode == "self_consumption" and site.marketing.metering == "full_feed_in"
     if lang == "en":
-        action = f"run the CHP {_join(chp, lang)}" if chp else "the CHP stays off"
+        if not chp:
+            action = "keep the CHP off" + (" as usual" if same_hours else "")
+        elif same_hours:
+            action = f"run the CHP as usual ({_join(chp, lang)}){diff}"
+        else:
+            action = f"run the CHP {_join(chp, lang)}{diff}"
         if eboiler:
-            action += f"; electric boiler {_join(eboiler, lang)}"
-        money = f"{_eur(cmp.saving_eur, lang, signed=True)} vs. heat-led operation{_forecast_suffix(cmp, lang)}."
+            action += f"; electric boiler instead of gas {_join(eboiler, lang)}"
+        money = f"{_eur(s, lang)} better than your usual heat-led operation{_forecast_suffix(cmp, lang)}."
+        extra = " Assumes full feed-in with separate metering." if full_feed_in else ""
+        return f"{when}: {action}. {money}{extra}"
+    if not chp:
+        action = "BHKW aus lassen" + (" wie üblich" if same_hours else "")
+    elif same_hours:
+        action = f"BHKW wie üblich laufen lassen ({_join(chp, lang)}){diff}"
     else:
-        action = f"BHKW {_join(chp, lang)}" if chp else "BHKW bleibt aus"
-        if eboiler:
-            action += f"; E-Kessel {_join(eboiler, lang)}"
-        money = f"{_eur(cmp.saving_eur, lang, signed=True)} gegenüber wärmegeführt{_forecast_suffix(cmp, lang)}."
-    return f"{when}: {action}. {money}"
+        action = f"BHKW von {_join(chp, lang)} laufen lassen{diff}"
+    if eboiler:
+        action += f"; E-Kessel statt Gaskessel von {_join(eboiler, lang)}"
+    money = f"{_eur(s, lang)} besser als der übliche wärmegeführte Betrieb{_forecast_suffix(cmp, lang)}."
+    extra = " Annahme: Volleinspeisung mit getrennter Messung." if full_feed_in else ""
+    return f"{when}: {action}. {money}{extra}"
+
+
+def _saving_notes(cmp: Comparison, shadow: float) -> tuple[str, str]:
+    """One plain sentence on the KWKG-hours component of the saving (empty strings if there is none)."""
+    value = cmp.plan.components_eur.get(KWK_HOURS_COMPONENT, 0.0)
+    if shadow <= 0 or abs(value) < 0.005:
+        return "", ""
+    p_en, p_de = _num(shadow, "en", 0), _num(shadow, "de", 0)
+    if value > 0:
+        return (f"The saving counts each extra hour with KWKG surcharge at {p_en} EUR/MWh, because the yearly "
+                f"limit of subsidised hours will run out and that hour then earns no surcharge later this year "
+                f"({_eur(value, 'en')} in total).",
+                f"Jede zusätzliche Stunde mit KWKG-Zuschlag wird mit {p_de} €/MWh angerechnet, weil die "
+                f"geförderten Stunden des Jahres knapp werden und diese Stunde später im Jahr keinen Zuschlag "
+                f"mehr bringt (insgesamt {_eur(value, 'de')}).")
+    return (f"The plan uses fewer hours with KWKG surcharge than usual; each saved hour is counted at {p_en} EUR/MWh, "
+            f"because it can still earn the surcharge later this year ({_eur(-value, 'en')} in total).",
+            f"Der Plan braucht weniger Stunden mit KWKG-Zuschlag als üblich; jede gesparte Stunde wird mit {p_de} "
+            f"€/MWh angerechnet, weil sie später im Jahr noch Zuschlag bringen kann (insgesamt {_eur(-value, 'de')}).")

@@ -26,7 +26,7 @@ from core.timegrid import DT_H, day_index
 def _cement_mill() -> ConsumerSite:
     """Cement plant: a 2 MW raw mill fills a raw-meal silo that the kiln drains around the clock."""
     raw_mill = BufferedLoad(
-        id="raw_mill", name="Raw mill 1", kind="mill",
+        id="raw_mill", name="Raw mill 1", name_de="Rohmühle 1", kind="mill",
         p_max_kw=2000.0,          # vertical roller mill incl. mill fan
         fill_per_kwh=0.05,        # ~20 kWh/t raw meal -> 0.05 t/kWh = 100 t/h at full power
         drain_per_h=62.5,         # kiln feed 62.5 t/h raw meal = 1,500 t/day (~900 t/day clinker)
@@ -63,7 +63,7 @@ def _cement_mill() -> ConsumerSite:
 def _cold_store() -> ConsumerSite:
     """Frozen-food warehouse: compressors pre-cool the goods; buffer = stored cold in kWh_th."""
     freezer = BufferedLoad(
-        id="freezer", name="Freezer compressors", kind="cold_store",
+        id="freezer", name="Freezer compressors", name_de="Kühlhaus-Verdichter", kind="cold_store",
         p_max_kw=400.0,           # 4 x 100 kW screw compressors
         p_min_kw=100.0,           # one compressor stage
         modulating=True,
@@ -102,7 +102,7 @@ def _cold_store() -> ConsumerSite:
 def _ev_depot() -> ConsumerSite:
     """Delivery depot: 30 electric vans charge overnight; buffer = energy in the van batteries."""
     fleet = BufferedLoad(
-        id="ev_fleet", name="Van fleet charging", kind="ev_fleet",
+        id="ev_fleet", name="Van fleet charging", name_de="E-Transporter laden", kind="ev_fleet",
         p_max_kw=600.0,           # 30 x 20 kW AC chargers under load management
         p_min_kw=30.0,            # lowest current the load manager can set across the fleet
         modulating=True,
@@ -189,7 +189,13 @@ def _chp_1mw() -> CHPSite:
 
 
 def _chp_eboiler() -> CHPSite:
-    """As the 1 MW CHP, plus a 1 MW electric boiler; power is used first by the factory on site."""
+    """As the 1 MW CHP, plus a 1 MW electric boiler; power is used first by the factory on site.
+
+    Normal (net) metering at the grid connection: CHP power serves the 700 kW factory first, only the
+    surplus is fed in. The factory buys at a spot-indexed price: day-ahead + 60 EUR/MWh (industrial
+    site 2026: grid fees ~30, electricity tax + levies ~25 (Stromsteuer 0.50 after the manufacturing
+    relief, KWKG/Offshore/§19 levies, Konzessionsabgabe), supplier margin ~5 EUR/MWh).
+    """
     base = _chp_1mw()
     return base.model_copy(update={
         "name": "Sample CHP 1 MWel + 1 MW e-boiler (factory)",
@@ -201,7 +207,9 @@ def _chp_eboiler() -> CHPSite:
             mode="self_consumption",
             marketing_fee_eur_mwh=3.0,    # surplus sold via a direct marketer
             site_load_kw=700.0,           # factory electrical load
-            purchase_price_eur_mwh=180.0,  # avoided all-in purchase price (energy + grid + levies)
+            metering="net",               # one meter at the grid connection: power used on site first
+            purchase_price_mode="spot_plus",
+            purchase_adder_eur_mwh=60.0,  # grid ~30 + levies/taxes ~25 + margin ~5 EUR/MWh on top of spot
         ),
     })
 

@@ -27,7 +27,7 @@ import holidays
 import numpy as np
 import pandas as pd
 
-from core.models import Fuel, GasBoiler, HighLoadWindows, KWKGSubsidy
+from core.models import Fuel, GasBoiler, HighLoadWindows, KWKGSubsidy, PowerMarketing
 from core.timegrid import TZ, ensure_berlin, in_daily_windows, local_dates
 
 RULES_AS_OF = "2026-11-27"
@@ -130,6 +130,21 @@ def subsidy_shadow_price(sub: KWKGSubsidy | None, today, expected_flh_per_day: f
     return value, (f"Only {remaining:,.0f} of the expected {need:,.0f} subsidised full-load hours until 31 Dec "
                    f"remain under the {annual_hours_cap(day.year, sub.annual_hours_cap):,.0f} h KWKG cap, so each "
                    f"subsidised MWh now is valued {value:,.1f} EUR/MWh below the {surcharge:,.0f} EUR/MWh surcharge.")
+
+
+def purchase_price_eur_mwh(marketing: PowerMarketing, price) -> np.ndarray:
+    """All-in electricity purchase price per step (EUR/MWh) of a self_consumption CHP site.
+
+    "fixed": purchase_price_eur_mwh in every step; "spot_plus": day-ahead price + purchase_adder_eur_mwh
+    (grid fees + levies/taxes + supplier margin). This is what a MWh bought costs and what a MWh of CHP
+    power used on site avoids. Zeros for feed_in marketing.
+    """
+    p = np.asarray(price, dtype=float)
+    if marketing.mode != "self_consumption":
+        return np.zeros(len(p))
+    if marketing.purchase_price_mode == "spot_plus":
+        return p + float(marketing.purchase_adder_eur_mwh or 0.0)
+    return np.full(len(p), float(marketing.purchase_price_eur_mwh))
 
 
 def gas_price_hi(fuel: Fuel) -> float:

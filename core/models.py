@@ -80,6 +80,7 @@ class BufferedLoad(BaseModel):
     """
     id: str = Field(..., pattern=r"^[a-z0-9_]+$")
     name: str
+    name_de: Optional[str] = Field(None, description="German display name for headlines; None = use `name`")
     kind: Literal["mill", "cold_store", "tank", "ev_fleet", "other"] = "other"
     p_max_kw: float = Field(..., gt=0)
     p_min_kw: float = Field(0.0, ge=0, description="minimum power while ON (only if modulating)")
@@ -239,16 +240,43 @@ class KWKGSubsidy(BaseModel):
 
 
 class PowerMarketing(BaseModel):
+    """How CHP power is sold or used on site.
+
+    feed_in: all power is sold at spot (minus the marketing fee); no site load.
+    self_consumption: the site has an electricity load (`site_load_kw`).
+      metering "net" (default, a normal meter at the grid connection): CHP power behind the meter serves
+        the site load first, so in every step self_use = min(site_load, p_el); only the surplus is
+        exported and only the shortfall (plus the e-boiler) is imported. Import and export are never
+        both positive in a step, so the e-boiler does not run while power is exported.
+      metering "full_feed_in" (separate metering / commercial-balance transfer, "kaufmännisch-bilanzielle
+        Weitergabe"): the operator may sell any share of the CHP output and buy the site load back
+        (0 <= self_use <= min(site_load, p_el) is a free choice).
+      purchase price per MWh bought or avoided: purchase_price_mode "fixed" = purchase_price_eur_mwh
+        (all-in); "spot_plus" = day-ahead price + purchase_adder_eur_mwh (grid fees + levies/taxes +
+        supplier margin) in every step.
+    """
     mode: Literal["feed_in", "self_consumption"] = "feed_in"
     marketing_fee_eur_mwh: float = Field(0.0, ge=0, description="direct marketer fee deducted from spot revenue")
     site_load_kw: Optional[Union[float, list[float]]] = Field(None, description="self_consumption: site electricity load")
+    metering: Literal["net", "full_feed_in"] = Field(
+        "net", description="self_consumption: net = CHP power serves the site load first (normal meter); "
+                           "full_feed_in = all power may be sold and the load bought back (separate metering)")
+    purchase_price_mode: Literal["fixed", "spot_plus"] = Field(
+        "fixed", description="self_consumption: fixed all-in price, or day-ahead spot + purchase_adder_eur_mwh")
     purchase_price_eur_mwh: Optional[float] = Field(
-        None, description="self_consumption: all-in price avoided per MWh used on site")
+        None, description="self_consumption, fixed mode: all-in price avoided per MWh used on site")
+    purchase_adder_eur_mwh: Optional[float] = Field(
+        None, description="self_consumption, spot_plus mode: grid fees + levies/taxes + margin on top of spot")
 
     @model_validator(mode="after")
     def _check(self):
-        if self.mode == "self_consumption" and (self.site_load_kw is None or self.purchase_price_eur_mwh is None):
-            raise ValueError("self_consumption needs site_load_kw and purchase_price_eur_mwh")
+        if self.mode == "self_consumption":
+            if self.site_load_kw is None:
+                raise ValueError("self_consumption needs site_load_kw")
+            if self.purchase_price_mode == "fixed" and self.purchase_price_eur_mwh is None:
+                raise ValueError("self_consumption with purchase_price_mode 'fixed' needs purchase_price_eur_mwh")
+            if self.purchase_price_mode == "spot_plus" and self.purchase_adder_eur_mwh is None:
+                raise ValueError("self_consumption with purchase_price_mode 'spot_plus' needs purchase_adder_eur_mwh")
         return self
 
 
@@ -342,6 +370,12 @@ class CostBreakdown:
 class Comparison:
     """plan vs baseline over the same horizon. saving_eur > 0 means the plan is better.
 
+    saving_eur = baseline.total_cost_eur - plan.total_cost_eur is the ECONOMIC saving. Besides the cash
+    components of core/economics.py, plan.components_eur may carry the non-cash component
+    "kwk_hours_value" (baseline: 0.0): the KWKG shadow price times the extra subsidised MWh the plan uses
+    compared with the usual operation (scarce hours under the annual cap that cannot earn the surcharge
+    later this year). cash_saving_eur is the saving of the cash components alone.
+
     saving_range_eur: (lowest, highest) saving when plan and baseline are re-priced at the P10 and P90
     price bands of a forecast (core.planner); None for published prices.
     """
@@ -350,3 +384,4 @@ class Comparison:
     plan: CostBreakdown
     delta_components_eur: dict[str, float]  # baseline - plan, per component
     saving_range_eur: Optional[tuple[float, float]] = None
+    cash_saving_eur: Optional[float] = None  # None = same as saving_eur (no non-cash component)

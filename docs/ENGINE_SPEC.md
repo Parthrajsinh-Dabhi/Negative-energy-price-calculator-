@@ -29,9 +29,9 @@ core/rules.py       KWKG + CO2 + legal defaults, RULES_AS_OF
 core/heat_demand.py temperature -> heat demand series
 core/inputs.py      prepare_inputs(site, prices, temperature_c=None) -> PlanInputs
 core/baselines.py   baseline(site, inputs) -> PlanResult           ("as-is" / heat-led)
-core/optimiser.py   optimise(site, inputs, *, subsidy_shadow_eur_mwh=0.0, time_limit_s=20, mip_gap=0.005) -> PlanResult
+core/optimiser.py   optimise(site, inputs, *, subsidy_shadow_eur_mwh=0.0, time_limit_s=20, mip_gap=None) -> PlanResult
 core/economics.py   evaluate(site, inputs, schedule) -> CostBreakdown
-                    compare(site, inputs, plan, base) -> Comparison
+                    compare(site, inputs, plan, base, *, subsidy_shadow_eur_mwh=0.0) -> Comparison
                     explain_steps(site, inputs, schedule) -> pd.DataFrame   (per-step € breakdown + reason)
 core/checks.py      check_schedule(site, inputs, schedule, tol=1e-6) -> list[str]   (independent constraint checker)
 core/planner.py     plan(site, prices, *, temperature_c=None, today=None) -> PlanReport
@@ -77,9 +77,19 @@ intraday shape normalised to mean 1 (flat = 1; residential = morning+evening pea
   `site_load_kw` for self_consumption.
 
 ### core/optimiser.py — MILP (PuLP)
-`optimise(site, inputs, *, end_targets: dict[str, float] | None = None, subsidy_shadow_eur_mwh=0.0, time_limit_s=20, mip_gap=0.005) -> PlanResult(kind="plan")`.
+`optimise(site, inputs, *, end_targets: dict[str, float] | None = None, subsidy_shadow_eur_mwh=0.0, time_limit_s=20, mip_gap=None) -> PlanResult(kind="plan")`.
 `end_targets` = minimum end level per asset id (consumer) / "storage" (chp). If None, the optimiser imports
-`core.baselines.baseline` lazily and uses the baseline's end levels (clipped to bounds); for CHP the default is level_start. Must solve the 5 sample sites over 192 steps in < 5 s.
+`core.baselines.baseline` lazily and uses the baseline's end levels (clipped to bounds); for CHP the default is
+level_start (core.planner and the backtest always pass the heat-led baseline's end level, see core/planner.py).
+Must solve the 5 sample sites over 192 steps in < 5 s (CHP samples at the shadow price the planner starts from).
+
+MIP gap (`_gaps`; HiGHS stops at whichever of the relative and the absolute gap is reached first):
+- CHP: `gapRel = mip_gap` (default 0.005) and `gapAbs = mip_gap * boiler-only heat cost of the horizon`.
+- Consumer: the objective is the whole bill, dominated by the fixed base load, so a relative gap is measured
+  against money no schedule can change (0.5 % of the 30,500 € cement bill = 152 € > the whole 144 € saving
+  on 28 Nov 2026). Default: `gapRel = 1e-6`, `gapAbs = max(0.05 €, 0.001 * flexible-load cost)`, where the
+  flexible-load cost = (sum of buffer drains / fill_per_kwh + one battery capacity per day) * mean all-in
+  energy price of the horizon. An explicit `mip_gap` is used as gapRel and as the share of that cost.
 
 **Consumer site**, per step t, asset a:
 - `on[a,t]` binary, `start[a,t]` binary, `p[a,t]` continuous.
@@ -107,17 +117,32 @@ intraday shape normalised to mean 1 (flat = 1; residential = morning+evening pea
 - `q_chp = p_el * eta_th/eta_el`; `fuel_chp = p_el / eta_el`.
 - boiler `q_b in [0, q_max]`, `fuel_b = q_b/eta_b`. eboiler `p_e in [0, p_max]`, `q_e = eta*p_e`.
 - storage: `s[t] = s[t-1]*(1 - loss*DT) + (q_chp + q_b + q_e - demand + unmet)*DT`, `min <= s <= max`,
-  end `s[T] >= level_start`. `unmet >= 0` penalised 1000 €/MWh_th (report a warning if > 0).
+  end `s[T] >= end_targets["storage"]` (default level_start; the planner passes the heat-led baseline's end
+  level, clipped to the store limits, so plan and usual leave the same heat in the store).
+  `unmet >= 0` penalised 1000 €/MWh_th (report a warning if > 0).
 - min up/down, max starts per day, `initially_on` sets on[-1].
 - feed_in mode: `export = p_el`, `self_use = 0`, `import = p_e` (eboiler draws from grid).
   self_consumption: `self_use <= site_load`, `self_use <= p_el`, `export = p_el - self_use`,
   `import = site_load - self_use + p_e`.
+  `PowerMarketing.metering = "net"` (default, a normal meter): CHP power serves the site load first,
+  `self_use = min(site_load, p_el)`, export and import of site load never both > 0 in a step. Per step
+  with L = site_load > 0 a binary `z` (exporting) in convex-hull form: `p = p_low + p_high`,
+  `p_min (on - z) <= p_low <= L (on - z)`, `L z <= p_high <= p_max z`, `self_use = p_low + L z`, `z <= on`.
+  The binary is only added where feeding in can pay more than self use
+  (`price - fee + (surcharge - shadow if price > 0 and applies_to feed_in) > purchase[t]`); elsewhere the
+  objective already prefers `self_use = min(L, p_el)`. The e-boiler is metered separately (its reduced
+  charges `extra_charges_eur_mwh` need their own meter) and is not netted.
+  `metering = "full_feed_in"` (separate metering / commercial-balance transfer): self_use is free in
+  `[0, min(site_load, p_el)]`; the planner states this in the headline.
+  Purchase price per step `purchase[t] = rules.purchase_price_eur_mwh(marketing, price)`:
+  `purchase_price_mode = "fixed"` -> `purchase_price_eur_mwh`; `"spot_plus"` -> `price + purchase_adder_eur_mwh`
+  (grid fees + levies/taxes + supplier margin).
 - subsidy: `subsidised[t] <= eligible_power[t]` (export or p_el per `applies_to`), `subsidised[t] = 0` where price <= 0,
   `sum subsidised*DT <= remaining_hours * p_el_max` (kWh budget).
 - Objective (minimise net cost):
   `+ (fuel_chp + fuel_b)*DT/1000 * (gas + co2)` `+ start*start_cost`
   `- export*DT/1000 * (price - marketing_fee)`
-  `- self_use*DT/1000 * purchase_price`  (self_consumption) `+ (import - p_e)*DT/1000*purchase_price` is a constant — keep it in economics, not needed in MILP but harmless
+  `- self_use*DT/1000 * purchase[t]`  (self_consumption) `+ site_load*DT/1000*purchase[t]` is a constant — kept as objective offset so objective_eur = economics' net cost
   `+ p_e*DT/1000*(price + eboiler.extra_charges)`
   `- subsidised*DT/1000 * (surcharge*10 - subsidy_shadow_eur_mwh)`   (surcharge ct/kWh *10 = EUR/MWh)
   `+ 1.0 * unmet*DT` (EUR per kWh_th = 1000 €/MWh) `+ 0.01 * sum start`.
@@ -144,15 +169,19 @@ Status mapping: Optimal -> "optimal"; time limit with incumbent -> "time_limit";
 - consumer components (EUR): `energy_spot = sum imp*DT/1000*spot_share*price`, `energy_fixed`,
   `grid_energy`, `levies`, `capacity_charge = cap_charge * max(0, max(imp) - current_peak)`, `start_cost`.
   kpis: `import_kwh`, `peak_kw`, `avg_spot_price_paid_eur_mwh` (import-weighted), `new_peak_kw_over_current`.
-- chp components: `power_revenue = -sum export*DT/1000*(price - fee)`, `self_use_value = -sum self_use*DT/1000*purchase`,
-  `import_cost = + sum (import - p_e)*DT/1000*purchase` (self_consumption only),
+- chp components: `power_revenue = -sum export*DT/1000*(price - fee)`, `self_use_value = -sum self_use*DT/1000*purchase[t]`,
+  `import_cost = + sum (import - p_e + self_use)*DT/1000*purchase[t]` (self_consumption only; purchase[t] see optimiser),
   `subsidy = -sum subsidised*DT/1000*surcharge*10` (REAL surcharge, no shadow price),
   `gas_chp`, `gas_boiler` (fuel*DT/1000*gas), `co2` (all fuel * co2 per MWh fuel), `eboiler_power = sum p_e*DT/1000*(price+extra)`,
   `start_cost`, `unmet_heat_penalty = 1.0 * sum unmet*DT`.
   kpis: `chp_run_hours`, `chp_full_load_hours`, `subsidised_full_load_hours`, `starts`, `chp_heat_share`,
   `power_mwh`, `heat_mwh`.
 - `total_cost_eur = sum(components)`.
-`compare(...)`: `saving_eur = base.total - plan.total`, `delta_components = base - plan` per key.
+`compare(..., subsidy_shadow_eur_mwh=0.0)`: `saving_eur = base.total - plan.total`, `delta_components = base - plan`
+per key. With a KWKG shadow price s > 0 (CHP with subsidy) the plan side gets the labelled NON-CASH component
+`kwk_hours_value = s * (plan subsidised MWh - usual subsidised MWh)` (baseline side 0.0): extra subsidised
+hours use up scarce hours under the annual cap that cannot earn the surcharge later this year. saving_eur is
+then the economic saving; the cash components are unchanged and `Comparison.cash_saving_eur` is their saving.
 `explain_steps(...)`: per step DataFrame: price, on/run columns, € columns per component for that step,
 and for CHP: `margin_vs_boiler_eur_mwh_el = (price - fee) + subsidy_if_eligible + heat_per_kwh_el*boiler_heat_cost - fuel_cost/eta_el`
 and `reason` in {"runs: pays", "runs: needed for heat", "off: does not pay", "off: store full", "off: unavailable"};
@@ -180,7 +209,25 @@ class PlanReport:
     windows: list[dict]            # contiguous run blocks per asset/CHP: {asset, start, end, avg_price, energy_kwh}
 def plan(site, prices, *, temperature_c=None, today=None) -> PlanReport
 ```
-CHP shadow price: run baseline first, `expected_flh_per_day = baseline subsidised kWh / p_el_max / horizon_days`.
+Added fields: `kept_usual: bool`, `saving_note_en/_de: str` (one plain sentence on the KWKG-hours component),
+`headline_en/headline_de`, `guarantees`, `assumptions`, `subsidy_status` (see core/planner.py).
+
+Rules (core/planner.py docstring has the details):
+- Same service: consumer buffers end >= the baseline end level, battery >= soc_start, CHP heat store >= the
+  heat-led baseline's END level (clipped to the store limits). Option chosen for the fair CHP comparison:
+  equal end levels, not a valuation of the store difference; the backtest uses the same rule.
+- CHP shadow price as a fixed point: start with `expected_flh_per_day = baseline subsidised kWh / p_el_max /
+  horizon_days`, solve, recompute the pace from the PLAN, damp it (average of the pace used and the plan's
+  pace), re-solve; stop when the shadow price moves by <= 1 €/MWh, at most 3 solves; a re-solve that is not
+  optimal within 4 s is discarded. `subsidy_status.projected_year_end` uses the plan's pace.
+- Never recommend a worse plan: if `comparison.saving_eur < 0.50 €` the usual schedule is returned as the
+  plan (`kept_usual`, saving 0) with the headline "Keep your usual schedule — no better option tomorrow." /
+  "Üblichen Fahrplan beibehalten – morgen gibt es keine bessere Option."
+- Wording: German headlines use `BufferedLoad.name_de` (optional; falls back to `name`) and "von 05:00 bis
+  15:45"; CHP: "run the CHP …" / "BHKW von … bis … laufen lassen"; when the CHP hours equal the usual ones:
+  "run the CHP as usual (…)" plus what differs (e-boiler instead of gas, adjusted output, gas boiler at other
+  times); money "€87 better than your usual heat-led operation" / "87 € besser als der übliche wärmegeführte
+  Betrieb"; full feed-in adds "Assumes full feed-in with separate metering."
 
 ### core/samples.py — 5 reference sites (realistic German Mittelstand numbers, documented inline)
 1. `cement_mill`: 2 MW raw mill (≈20 kWh/t → fill 0.05 t/kWh = 100 t/h) + 1,500 t silo, kiln draws 60 t/h,
@@ -190,7 +237,9 @@ CHP shadow price: run baseline first, `expected_flh_per_day = baseline subsidise
 3. `ev_depot`: 30 vans, 600 kW charging, plugged in 18:00–06:00 (available_windows), need ~2.4 MWh/night.
 4. `chp_1mw`: 1 MWel CHP (eta_el 0.40, eta_th 0.48), 50 m³ store (≈2,300 kWh_th @ 40 K), boiler 2.5 MW, district-heat
    style demand (base 300, peak 2,400 kW_th), feed_in, KWKG surcharge 8 ct/kWh (example), gas 45 €/MWh contract, nEHS 65 €/t.
-5. `chp_eboiler`: as 4 plus 1 MW electric boiler (extra charges 25 €/MWh), self_consumption with factory load.
+5. `chp_eboiler`: as 4 plus 1 MW electric boiler (extra charges 25 €/MWh), self_consumption with a 700 kW
+   factory load, net metering, purchase price spot + 60 €/MWh (grid ~30, levies/taxes ~25, margin ~5).
+Consumer sample assets carry German names (`name_de`): "Rohmühle 1", "Kühlhaus-Verdichter", "E-Transporter laden".
 
 ## 2. Data layer (keyless by default)
 

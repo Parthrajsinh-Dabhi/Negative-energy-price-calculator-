@@ -1,7 +1,7 @@
 """Mixed-integer plan (PuLP) for consumer sites and CHP sites, per docs/ENGINE_SPEC.md.
 
 `optimise(site, inputs, *, end_targets=None, subsidy_shadow_eur_mwh=0.0, time_limit_s=20,
-mip_gap=0.005) -> PlanResult(kind="plan")` builds one MILP over the whole horizon of `inputs`
+mip_gap=None) -> PlanResult(kind="plan")` builds one MILP over the whole horizon of `inputs`
 and returns the schedule in the shared format of core/models.py (the same columns as the
 baselines, so core/economics.py can price both).
 
@@ -15,16 +15,31 @@ Modelling conventions (see the spec for the full formulation):
 - End targets: `end_targets` maps a consumer asset id (and optionally "battery") or "storage"
   (CHP) to a minimum end level. If `end_targets` is None, consumer buffers must end at least at
   the baseline's end level (core.baselines.baseline, clipped to the buffer limits), the battery at
-  `soc_start_kwh` and the CHP heat store at `level_start_kwh`. If a dict is given, a consumer
+  `soc_start_kwh` and the CHP heat store at `level_start_kwh` (core.planner and the backtest pass the
+  heat-led baseline's end level for the store, so plan and usual leave the same heat). If a dict is given, a consumer
   asset missing from it must end at least at its `level_start` (so the plan can never "save" by
   emptying a buffer).
 - The objective is in EUR and includes the tie-break term 0.01 EUR per start and the penalties
   (10,000 EUR/kW above a high-load-window limit, 1 EUR/kWh_th of unmet heat).
   `PlanResult.objective_eur` is that objective value. For self_consumption CHP sites it also
   contains the constant purchase bill of the site load, so it equals the net cost of the site.
-- Solver: HiGHS (`pulp.HiGHS(msg=False, timeLimit, gapRel=mip_gap, gapAbs)`), CBC as fallback. For
-  CHP sites an absolute gap `gapAbs = mip_gap * boiler-only heat cost of the horizon` is added,
-  because a net-margin objective near zero makes a purely relative gap unreachable in seconds.
+- Solver: HiGHS (`pulp.HiGHS(msg=False, timeLimit, gapRel, gapAbs)`), CBC as fallback; the solver
+  stops as soon as either gap is reached (`_gaps`):
+  * CHP sites: gapRel = mip_gap (default 0.005) and gapAbs = mip_gap * boiler-only heat cost of the
+    horizon, because a net-margin objective near zero makes a purely relative gap unreachable.
+  * Consumer sites: the objective is the whole electricity bill, dominated by the fixed base load,
+    so a relative gap would be measured against money no schedule can change (0.5 % of a 30,000 EUR
+    cement bill is more than the whole saving). By default the gap is therefore ABSOLUTE and
+    relative to the shiftable part only: gapAbs = max(0.05 EUR, 0.001 * flexible-load cost), where
+    the flexible-load cost is the energy the buffers need over the horizon (drain / fill_per_kwh,
+    plus one battery capacity per day) at the mean all-in energy price; gapRel = 1e-6. An explicit
+    `mip_gap` is used as gapRel and as the share of the flexible-load cost (no floor).
+- Self-consumption CHP sites with metering "net" (a normal meter): a binary per step makes export
+  and import of site load mutually exclusive, so self_use = min(site_load, p_el). The e-boiler is
+  metered separately (its reduced charges need their own meter): it always buys at spot + its extra
+  charges and is not netted against the CHP. With metering "full_feed_in" self_use is a free choice in
+  [0, min(site_load, p_el)]. The purchase price per step is rules.purchase_price_eur_mwh (fixed, or
+  spot + adder).
 
 The returned schedule is cleaned so that core/checks.py accepts it at tol 1e-6: binaries are
 rounded to 0/1, starts are re-derived as `max(0, on[t] - on[t-1])`, solver noise |x| < 1e-7 is
@@ -51,7 +66,8 @@ from core.models import (
     PlanResult,
 )
 from core.rules import (
-    boiler_heat_cost_eur_per_mwh_th, fuel_cost_eur_per_mwh, high_load_window_mask, remaining_subsidised_hours,
+    boiler_heat_cost_eur_per_mwh_th, fuel_cost_eur_per_mwh, high_load_window_mask, purchase_price_eur_mwh,
+    remaining_subsidised_hours,
 )
 from core.timegrid import DT_H, TZ, ensure_berlin, in_daily_windows, local_dates
 
@@ -74,7 +90,7 @@ def optimise(
     end_targets: Optional[dict[str, float]] = None,
     subsidy_shadow_eur_mwh: float = 0.0,
     time_limit_s: float = 20,
-    mip_gap: float = 0.005,
+    mip_gap: Optional[float] = None,
     solver: Literal["auto", "highs", "cbc"] = "auto",
 ) -> PlanResult:
     """Cost-minimal schedule for `site` over the horizon of `inputs` (see the module docstring).
@@ -86,8 +102,8 @@ def optimise(
         subsidy_shadow_eur_mwh: EUR/MWh subtracted from the KWKG surcharge in the objective
             (core.rules.subsidy_shadow_price); 0 when the annual cap does not bind.
         time_limit_s: solver time limit in seconds.
-        mip_gap: relative MIP gap at which the solver may stop. CHP sites also stop at an absolute
-            gap of `mip_gap` times the boiler-only heat cost of the horizon (`_gap_reference_eur`).
+        mip_gap: MIP gap at which the solver may stop (see `_gaps`); None = the defaults (CHP 0.005
+            relative + absolute on the heat bill; consumer absolute on the flexible-load cost).
         solver: "auto" = HiGHS, falling back to CBC if HiGHS is unavailable; or force one of them.
 
     Returns:
@@ -105,8 +121,8 @@ def optimise(
     else:
         raise TypeError(f"unsupported site type {type(site).__name__}")
 
-    gap_abs = mip_gap * _gap_reference_eur(site, inputs)
-    lp_solver, solver_note = _make_solver(solver, time_limit_s, mip_gap, gap_abs)
+    gap_rel, gap_abs = _gaps(site, inputs, mip_gap)
+    lp_solver, solver_note = _make_solver(solver, time_limit_s, gap_rel, gap_abs)
     warnings = [solver_note] if solver_note else []
     prob.solve(lp_solver)
     status = _status(prob)
@@ -133,6 +149,44 @@ def optimise(
 # Solver and status
 # --------------------------------------------------------------------------------------
 
+CHP_DEFAULT_GAP = 0.005            # relative gap and share of the heat bill (CHP)
+CONSUMER_FLEX_GAP_SHARE = 0.001    # absolute gap as share of the flexible-load cost (consumer default)
+CONSUMER_MIN_GAP_EUR = 0.05        # floor of the default consumer absolute gap
+CONSUMER_REL_GAP = 1e-6            # default consumer relative gap: practically off, the absolute gap rules
+
+
+def _gaps(site: ConsumerSite | CHPSite, inputs: PlanInputs, mip_gap: Optional[float]) -> tuple[float, float]:
+    """(relative gap, absolute gap in EUR) for the solver, see the module docstring."""
+    if isinstance(site, CHPSite):
+        rel = CHP_DEFAULT_GAP if mip_gap is None else mip_gap
+        return rel, rel * _gap_reference_eur(site, inputs)
+    flex = _flexible_cost_eur(site, inputs)
+    if mip_gap is None:
+        return CONSUMER_REL_GAP, max(CONSUMER_MIN_GAP_EUR, CONSUMER_FLEX_GAP_SHARE * flex)
+    return mip_gap, mip_gap * flex
+
+
+def _flexible_cost_eur(site: ConsumerSite, inputs: PlanInputs) -> float:
+    """Cost scale of what a consumer plan can move: the electricity the buffers need over the horizon
+    (drained buffer units / fill_per_kwh) plus one battery capacity per day, at the mean all-in
+    energy price of the horizon."""
+    n = len(inputs.index)
+    if n == 0:
+        return 0.0
+    tf = site.tariff
+    price = _arr(inputs.price_eur_mwh, n)
+    energy_price = float(np.mean(tf.spot_share * price + (1 - tf.spot_share) * tf.fixed_price_eur_mwh
+                                 + tf.grid_energy_charge_eur_mwh + tf.levies_eur_mwh))
+    kwh = 0.0
+    for a in site.assets:
+        drain = inputs.drain_per_h.get(a.id)
+        if drain is not None:
+            kwh += float(np.clip(_arr(drain, n), 0, None).sum()) * DT_H / a.fill_per_kwh
+    if site.battery is not None:
+        kwh += site.battery.capacity_kwh * n * DT_H / 24.0
+    return kwh / 1000.0 * abs(energy_price)
+
+
 def _gap_reference_eur(site: ConsumerSite | CHPSite, inputs: PlanInputs) -> float:
     """Cost scale (EUR) for the absolute MIP gap, `mip_gap * reference`.
 
@@ -141,8 +195,7 @@ def _gap_reference_eur(site: ConsumerSite | CHPSite, inputs: PlanInputs) -> floa
     days) and make solve times explode. For CHP sites the reference is the cost of covering the
     whole heat demand of the horizon with the gas boiler, i.e. the plan is within `mip_gap` of
     the site's heat bill (or within `mip_gap` of the objective, whichever the solver reaches
-    first). Consumer objectives are the full electricity bill, so the relative gap alone is
-    used there (reference 0).
+    first). Consumer sites use `_flexible_cost_eur` instead (reference 0 here).
     """
     if isinstance(site, CHPSite) and inputs.heat_demand_kw_th is not None:
         heat_mwh = float(np.clip(_arr(inputs.heat_demand_kw_th, len(inputs.index)), 0, None).sum()) * DT_H / 1000.0
@@ -505,14 +558,48 @@ def _build_chp(site: CHPSite, inputs: PlanInputs, targets: dict[str, float],
     # Marketing: export = p_el - self_use (self_use = 0 in feed_in mode).
     self_use = None
     load_bill_eur = 0.0
+    net_metering = self_consumption and mk.metering == "net"
     if self_consumption:
+        purchase = purchase_price_eur_mwh(mk, price)
         self_use = _vars("self_use", n, 0, np.maximum(load, 0.0))
         for t in range(n):
             prob += self_use[t] - p[t] <= 0
-        objective += [(self_use[t], -k * mk.purchase_price_eur_mwh) for t in range(n)]
+        if net_metering:
+            # exporting[t] = 1: export = p - self_use may be > 0 and import = load - self_use + p_e must be 0;
+            # exporting[t] = 0: export must be 0. Hence self_use = min(load, p) and no e-boiler while exporting.
+            # Convex-hull form of the disjunction per step (z = exporting, load L > 0):
+            #   z = 0: p in [p_min, L] * on, self_use = p      z = 1: p in [L, p_max], self_use = L
+            # with p = p_low + p_high: p_min (on - z) <= p_low <= L (on - z), L z <= p_high <= p_max z,
+            # self_use = p_low + L z. Steps without site load export everything (self_use = 0).
+            # The e-boiler is metered separately (its reduced charges, extra_charges_eur_mwh, need their
+            # own meter) and is not netted.
+            # Only steps where exporting can be worth more than using the power on site need the binary:
+            # elsewhere the objective already prefers self_use = min(load, p) (ties do not change the cost).
+            sub_ = site.subsidy
+            export_bonus = 0.0
+            if sub_ is not None and sub_.enabled and sub_.applies_to == "feed_in":
+                export_bonus = max(0.0, sub_.surcharge_ct_kwh * 10.0 - shadow_eur_mwh)
+            export_value = price - mk.marketing_fee_eur_mwh + np.where(price > 0, export_bonus, 0.0)
+            needs_binary = export_value > purchase + 1e-9
+            exporting = _vars("exporting", n, 0, 1, pulp.LpBinary)
+            p_low = _vars("p_low", n, 0, u.p_el_max_kw)
+            for t in range(n):
+                lt = max(float(load[t]), 0.0)
+                if lt <= 0:
+                    prob += self_use[t] == 0
+                    continue
+                if not needs_binary[t]:
+                    continue
+                prob += exporting[t] - on[t] <= 0
+                prob += p_low[t] - lt * on[t] + lt * exporting[t] <= 0
+                prob += p_low[t] - u.p_el_min_kw * on[t] + u.p_el_min_kw * exporting[t] >= 0
+                prob += p[t] - p_low[t] - lt * exporting[t] >= 0
+                prob += p[t] - p_low[t] - u.p_el_max_kw * exporting[t] <= 0
+                prob += self_use[t] - p_low[t] - lt * exporting[t] == 0
+        objective += [(self_use[t], -k * purchase[t]) for t in range(n)]
         # Constant bill for the site load, so objective_eur equals economics' net cost:
         # import_cost (site_load * purchase) + self_use_value (-self_use * purchase).
-        load_bill_eur = float(np.maximum(load, 0.0).sum()) * k * mk.purchase_price_eur_mwh
+        load_bill_eur = float((np.maximum(load, 0.0) * purchase).sum()) * k
     fee = mk.marketing_fee_eur_mwh
     objective += [(p[t], -k * (price[t] - fee)) for t in range(n)]
     if self_use is not None:
@@ -557,7 +644,8 @@ def _build_chp(site: CHPSite, inputs: PlanInputs, targets: dict[str, float],
             su_v = np.zeros(n)
             imp_v = pe_v
         else:
-            su_v = np.clip(_values(self_use), 0.0, np.minimum(np.maximum(load, 0.0), p_v))
+            su_max = np.minimum(np.maximum(load, 0.0), p_v)
+            su_v = su_max.copy() if net_metering else np.clip(_values(self_use), 0.0, su_max)
             imp_v = _clean(load - su_v + pe_v)
         exp_v = _clean(p_v - su_v)
         if subsidised is None and not subsidy_paid:

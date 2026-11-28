@@ -25,7 +25,8 @@ Consumer site (imp = grid_import_kw; tariff fields of `Tariff`):
 CHP site (columns of SCHEDULE_COLUMNS_CHP; gas = rules.gas_price_hi(fuel), the gas price per MWh Hi
 (a bill price per MWh Hs times hs_hi_ratio; fuel columns are on Hi like the efficiencies),
 co2_fuel = rules.co2_cost_eur_per_mwh_fuel(fuel), fee = marketing_fee_eur_mwh,
-purchase = purchase_price_eur_mwh, surcharge = KWKG surcharge_ct_kwh * 10 EUR/MWh):
+purchase[t] = rules.purchase_price_eur_mwh(marketing, price) (fixed all-in price, or spot + adder),
+surcharge = KWKG surcharge_ct_kwh * 10 EUR/MWh):
     power_revenue      = - sum export * f * (price - fee)
     self_use_value     = - sum self_use * f * purchase                     (self_consumption only)
     import_cost        = + sum (import - eboiler_p + self_use) * f * purchase  (self_consumption only)
@@ -65,7 +66,7 @@ from core.models import (
 )
 from core.rules import (
     boiler_heat_cost_eur_per_mwh_th, co2_cost_eur_per_mwh_fuel, fuel_cost_eur_per_mwh, gas_price_hi,
-    remaining_subsidised_hours,
+    purchase_price_eur_mwh, remaining_subsidised_hours,
 )
 from core.timegrid import DT_H, TZ, ensure_berlin, in_daily_windows
 
@@ -73,6 +74,7 @@ MWH_PER_KW_STEP = DT_H / 1000.0  # f: a kW held for one step, in MWh
 UNMET_HEAT_PENALTY_EUR_KWH_TH = 1.0  # = 1000 EUR/MWh_th, same as the optimiser
 
 CONSUMER_COMPONENTS = ["energy_spot", "energy_fixed", "grid_energy", "levies", "capacity_charge", "start_cost"]
+KWK_HOURS_COMPONENT = "kwk_hours_value"  # non-cash, added by compare() only (see there)
 CHP_COMPONENTS = ["power_revenue", "self_use_value", "import_cost", "subsidy", "gas_chp", "gas_boiler", "co2",
                   "eboiler_power", "start_cost", "unmet_heat_penalty"]
 
@@ -99,17 +101,37 @@ def evaluate(site: ConsumerSite | CHPSite, inputs: PlanInputs, schedule: Schedul
     return CostBreakdown(components_eur=components, total_cost_eur=float(sum(components.values())), kpis=kpis)
 
 
-def compare(site: ConsumerSite | CHPSite, inputs: PlanInputs, plan: ScheduleLike, base: ScheduleLike) -> Comparison:
+def compare(site: ConsumerSite | CHPSite, inputs: PlanInputs, plan: ScheduleLike, base: ScheduleLike, *,
+            subsidy_shadow_eur_mwh: float = 0.0) -> Comparison:
     """Plan vs. baseline on the same horizon.
 
     saving_eur = base.total_cost_eur - plan.total_cost_eur (> 0: the plan is better);
     delta_components_eur[k] = base.components_eur[k] - plan.components_eur[k].
+
+    KWKG hours (CHP sites with an enabled subsidy and `subsidy_shadow_eur_mwh` > 0): subsidised hours
+    are scarce under the annual cap, so every extra subsidised MWh the plan uses compared with the
+    usual operation costs the surcharge that MWh can no longer earn later this year. The plan side
+    gets the labelled non-cash component
+        kwk_hours_value = shadow * (plan subsidised MWh - usual subsidised MWh)
+    (negative = a credit when the plan saves hours) and the baseline side 0.0, so saving_eur is the
+    economic saving; the cash components are unchanged and cash_saving_eur is their saving alone.
+    Without a shadow price the component is absent and cash_saving_eur == saving_eur.
     """
     plan_costs = evaluate(site, inputs, plan)
     base_costs = evaluate(site, inputs, base)
+    cash_saving = base_costs.total_cost_eur - plan_costs.total_cost_eur
+    if (isinstance(site, CHPSite) and subsidy_shadow_eur_mwh > 0 and site.subsidy is not None
+            and site.subsidy.enabled):
+        extra_mwh = (_col(_schedule(site, inputs, plan), "subsidised_kw").sum()
+                     - _col(_schedule(site, inputs, base), "subsidised_kw").sum()) * MWH_PER_KW_STEP
+        value = float(subsidy_shadow_eur_mwh * extra_mwh)
+        plan_costs.components_eur[KWK_HOURS_COMPONENT] = value
+        base_costs.components_eur[KWK_HOURS_COMPONENT] = 0.0
+        plan_costs.total_cost_eur += value
     delta = {k: base_costs.components_eur[k] - plan_costs.components_eur[k] for k in base_costs.components_eur}
     return Comparison(saving_eur=base_costs.total_cost_eur - plan_costs.total_cost_eur,
-                      baseline=base_costs, plan=plan_costs, delta_components_eur=delta)
+                      baseline=base_costs, plan=plan_costs, delta_components_eur=delta,
+                      cash_saving_eur=cash_saving)
 
 
 def explain_steps(site: ConsumerSite | CHPSite, inputs: PlanInputs, schedule: ScheduleLike) -> pd.DataFrame:
@@ -226,7 +248,7 @@ def _step_euros(site: ConsumerSite | CHPSite, inputs: PlanInputs, sch: pd.DataFr
     fuel_chp, fuel_b = _col(sch, "chp__fuel_kw"), _col(sch, "boiler__fuel_kw")
     gas = gas_price_hi(fuel)
     if m.mode == "self_consumption":
-        purchase = m.purchase_price_eur_mwh
+        purchase = purchase_price_eur_mwh(m, price)
         self_use_value = -self_use * f * purchase
         import_cost = (_col(sch, "import_kw") - p_e + self_use) * f * purchase
     else:
@@ -344,7 +366,7 @@ def _chp_step_info(site: CHPSite, inputs: PlanInputs, sch: pd.DataFrame, price: 
     if m.mode == "self_consumption":
         load = pd.Series(inputs.site_load_kw).reindex(sch.index).to_numpy(dtype=float)
         on_site = np.minimum(load, out_kw)
-        power_value = (on_site * m.purchase_price_eur_mwh + (out_kw - on_site) * spot_value) / out_kw
+        power_value = (on_site * purchase_price_eur_mwh(m, price) + (out_kw - on_site) * spot_value) / out_kw
         export_share = (out_kw - on_site) / out_kw
     else:
         power_value = spot_value

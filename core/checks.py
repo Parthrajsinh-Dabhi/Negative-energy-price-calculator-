@@ -26,7 +26,9 @@ What is checked (CHP site):
   `s[t] = s[t-1] * (1 - loss * DT) + (q_chp + q_boiler + q_eboiler - demand + unmet) * DT`,
   storage bounds, end level >= level_start (or `end_targets["storage"]`);
 - marketing balance (feed_in: export = p_el, self_use = 0, import = p_eboiler; self_consumption:
-  0 <= self_use <= min(site_load, p_el), export = p_el - self_use, import = site_load - self_use + p_eboiler);
+  0 <= self_use <= min(site_load, p_el), export = p_el - self_use, import = site_load - self_use + p_eboiler;
+  metering "net" additionally: self_use == min(site_load, p_el) and export, import of site load
+  (import - p_eboiler; the e-boiler is metered separately) not both > 0 in a step);
 - subsidy: 0 <= subsidised <= eligible power (export or p_el per `applies_to`), zero where the price
   is <= 0, cumulative subsidised kWh within the remaining annual budget. With no (enabled) subsidy,
   `subsidised_kw` must be zero.
@@ -457,6 +459,14 @@ def _check_chp(report: _Report, site: CHPSite, inputs: PlanInputs, sch: pd.DataF
         report.at_most("self_use_kw", self_use, p, "p_el")
         report.equal("export_kw", export, p - self_use, "p_el - self_use")
         report.equal("import_kw", imp, load - self_use + p_e, "site_load - self_use + eboiler power")
+        if site.marketing.metering == "net":
+            report.equal("self_use_kw", self_use, np.minimum(np.maximum(load, 0.0), p),
+                         "min(site_load, p_el) (net metering: CHP power serves the site load first)")
+            site_import = imp - p_e  # the e-boiler has its own meter and is not netted
+            both = (export > report.tol) & (site_import > report.tol)
+            for i in np.flatnonzero(both):
+                report.add(i, "export_kw", f"{export[i]:.6g} kW exported while {site_import[i]:.6g} kW of site load "
+                                           f"are imported (net metering: not both in one step)")
     report.at_least("export_kw", export, 0.0, "zero")
     report.at_least("import_kw", imp, 0.0, "zero")
 
