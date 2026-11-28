@@ -27,9 +27,9 @@ Modelling conventions (see the spec for the full formulation):
   because a net-margin objective near zero makes a purely relative gap unreachable in seconds.
 
 The returned schedule is cleaned so that core/checks.py accepts it at tol 1e-6: binaries are
-rounded to 0/1, solver noise |x| < 1e-7 is set to 0, and derived columns (heat and fuel of the
-CHP, levels, balances) are recomputed from the cleaned decisions with the same formulas as the
-model.
+rounded to 0/1, starts are re-derived as `max(0, on[t] - on[t-1])`, solver noise |x| < 1e-7 is
+set to 0, and derived columns (heat and fuel of the CHP, levels, balances) are recomputed from
+the cleaned decisions with the same formulas as the model.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ from core.models import (
     PlanResult,
 )
 from core.rules import (
-    boiler_heat_cost_eur_per_mwh_th, fuel_cost_eur_per_mwh, remaining_subsidised_hours, working_day_mask,
+    boiler_heat_cost_eur_per_mwh_th, fuel_cost_eur_per_mwh, high_load_window_mask, remaining_subsidised_hours,
 )
 from core.timegrid import DT_H, TZ, ensure_berlin, in_daily_windows, local_dates
 
@@ -218,6 +218,15 @@ def _binary(xs) -> np.ndarray:
     return (np.array([_val(x) for x in xs]) > 0.5).astype(float)
 
 
+def _starts(on: np.ndarray, on_before: int) -> np.ndarray:
+    """start[t] = max(0, on[t] - on[t-1]) from the rounded on-states (on[-1] = on_before).
+
+    Derived from `on` instead of read from the start variables, so an incumbent the solver
+    returns at the MIP gap or time limit can never carry a start without an off -> on switch.
+    """
+    return np.maximum(0.0, on - np.concatenate([[float(on_before)], on[:-1]]))
+
+
 def _clean(a: np.ndarray) -> np.ndarray:
     a = np.asarray(a, dtype=float).copy()
     a[np.abs(a) < NOISE] = 0.0
@@ -301,20 +310,6 @@ def _chp_end_targets(site: CHPSite, end_targets: Optional[dict[str, float]]) -> 
 # Consumer site
 # --------------------------------------------------------------------------------------
 
-def _high_load_mask(site: ConsumerSite, index: pd.DatetimeIndex) -> np.ndarray:
-    """Steps inside a high-load window: working day, listed month, inside that month's daily windows."""
-    hl = site.tariff.high_load_windows
-    mask = np.zeros(len(index), dtype=bool)
-    if hl is None or not hl.windows_by_month:
-        return mask
-    idx = ensure_berlin(index)
-    months = np.asarray(idx.month)
-    for month, windows in hl.windows_by_month.items():
-        if windows:
-            mask |= (months == month) & in_daily_windows(idx, windows).to_numpy()
-    return mask & working_day_mask(idx).to_numpy()
-
-
 def _build_consumer(site: ConsumerSite, inputs: PlanInputs,
                     targets: dict[str, float]) -> tuple[pulp.LpProblem, Extractor]:
     index = pd.DatetimeIndex(inputs.index)
@@ -356,7 +351,7 @@ def _build_consumer(site: ConsumerSite, inputs: PlanInputs,
             prob += level[t] - prev - a.fill_per_kwh * DT_H * c * v == -drain[t] * DT_H
         prob += level[-1] >= targets[a.id]
         objective += [(s, a.start_cost_eur + START_TIE_BREAK_EUR) for s in start]
-        assets.append((a, on, start, p, drain))
+        assets.append((a, on, p, drain))
 
     b = site.battery
     ch = dis = soc = None
@@ -393,7 +388,7 @@ def _build_consumer(site: ConsumerSite, inputs: PlanInputs,
         prob += imp[t] - excess <= tf.current_annual_peak_kw
     objective.append((excess, tf.capacity_charge_eur_kw_year))
 
-    hl_mask = _high_load_mask(site, index)
+    hl_mask = high_load_window_mask(index, tf.high_load_windows, site.state)
     hl_slack = {}
     for t in np.flatnonzero(hl_mask):
         hl_slack[t] = pulp.LpVariable(f"hl_slack_{t}", 0)
@@ -407,8 +402,9 @@ def _build_consumer(site: ConsumerSite, inputs: PlanInputs,
         notes: list[str] = []
         total = np.zeros(n)
         per_asset = {}
-        for a, on, start, p, drain in assets:
-            on_v, start_v = _binary(on), _binary(start)
+        for a, on, p, drain in assets:
+            on_v = _binary(on)
+            start_v = _starts(on_v, 0)
             p_v = a.p_max_kw * on_v if p is None else np.clip(_values(p), a.p_min_kw * on_v, a.p_max_kw * on_v)
             total += p_v
             level = _levels(a.level_start, a.fill_per_kwh * p_v * DT_H - drain * DT_H)
@@ -548,7 +544,8 @@ def _build_chp(site: CHPSite, inputs: PlanInputs, targets: dict[str, float],
     prob += _expr(objective) + load_bill_eur
 
     def extract() -> tuple[pd.DataFrame, list[str]]:
-        on_v, start_v = _binary(on), _binary(start)
+        on_v = _binary(on)
+        start_v = _starts(on_v, int(u.initially_on))
         p_v = np.clip(_values(p), u.p_el_min_kw * on_v, u.p_el_max_kw * on_v)
         qb_v = np.clip(_values(q_b), 0.0, site.boiler.q_max_kw_th)
         pe_v = np.zeros(n) if p_e is None else np.clip(_values(p_e), 0.0, eb.p_max_kw)

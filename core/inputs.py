@@ -5,11 +5,13 @@
   hourly prices apply to their four quarter-hours) and missing values are dropped. The
   remaining steps must be contiguous (a gap would break the buffer/storage recursions).
 - Consumer sites: `base_load_kw` (scalar or one value per step) with `base_load_daily_profile`
-  windows applied on working days (core.rules.is_working_day); `pv_kw` likewise (or None); per
-  asset `drain_per_h` (scalar or per step) with `drain_daily_profile` windows applied every day.
+  windows applied on working days of the site's state (core.rules.is_working_day); `pv_kw`
+  likewise (or None); per asset `drain_per_h` (scalar or per step) with `drain_daily_profile`
+  windows applied every day.
   Later windows in a profile list override earlier ones where they overlap.
 - CHP sites: heat demand from `heat_demand_series` using `temperature_c` or, if None,
-  `typical_temperature`; `site_load_kw` for self_consumption marketing.
+  `typical_temperature` (office/process profiles use the working days of the site's state);
+  `site_load_kw` for self_consumption marketing.
 """
 
 from __future__ import annotations
@@ -61,7 +63,7 @@ def prepare_inputs(site: ConsumerSite | CHPSite, prices: pd.Series,
     index = pd.DatetimeIndex(price.index)
     if isinstance(site, ConsumerSite):
         base = _expand(site.base_load_kw, index, "base_load_kw")
-        base = _apply_daily_profile(base, site.base_load_daily_profile, only_on=working_day_mask(index))
+        base = _apply_daily_profile(base, site.base_load_daily_profile, only_on=working_day_mask(index, site.state))
         pv = None if site.pv_kw is None else _expand(site.pv_kw, index, "pv_kw")
         drains = {}
         for asset in site.assets:
@@ -70,7 +72,7 @@ def prepare_inputs(site: ConsumerSite | CHPSite, prices: pd.Series,
         return PlanInputs(index=index, price_eur_mwh=price, base_load_kw=base, pv_kw=pv, drain_per_h=drains)
     if isinstance(site, CHPSite):
         temp = typical_temperature(index) if temperature_c is None else temperature_on_grid(temperature_c, index)
-        heat = heat_demand_series(site.heat_demand, temp, index)
+        heat = heat_demand_series(site.heat_demand, temp, index, state=site.state)
         site_load = None
         if site.marketing.site_load_kw is not None:
             site_load = _expand(site.marketing.site_load_kw, index, "site_load_kw")

@@ -22,7 +22,8 @@ Consumer site (imp = grid_import_kw; tariff fields of `Tariff`):
         avg_spot_price_paid_eur_mwh = sum(imp * price) / sum(imp) (0 when nothing is imported);
         new_peak_kw_over_current = max(0, peak_kw - current_annual_peak_kw).
 
-CHP site (columns of SCHEDULE_COLUMNS_CHP; gas = fuel.gas_price_eur_mwh,
+CHP site (columns of SCHEDULE_COLUMNS_CHP; gas = rules.gas_price_hi(fuel), the gas price per MWh Hi
+(a bill price per MWh Hs times hs_hi_ratio; fuel columns are on Hi like the efficiencies),
 co2_fuel = rules.co2_cost_eur_per_mwh_fuel(fuel), fee = marketing_fee_eur_mwh,
 purchase = purchase_price_eur_mwh, surcharge = KWKG surcharge_ct_kwh * 10 EUR/MWh):
     power_revenue      = - sum export * f * (price - fee)
@@ -63,7 +64,8 @@ from core.models import (
     PlanResult,
 )
 from core.rules import (
-    boiler_heat_cost_eur_per_mwh_th, co2_cost_eur_per_mwh_fuel, fuel_cost_eur_per_mwh, remaining_subsidised_hours,
+    boiler_heat_cost_eur_per_mwh_th, co2_cost_eur_per_mwh_fuel, fuel_cost_eur_per_mwh, gas_price_hi,
+    remaining_subsidised_hours,
 )
 from core.timegrid import DT_H, TZ, ensure_berlin, in_daily_windows
 
@@ -222,6 +224,7 @@ def _step_euros(site: ConsumerSite | CHPSite, inputs: PlanInputs, sch: pd.DataFr
     zeros = np.zeros(len(sch))
     self_use, p_e = _col(sch, "self_use_kw"), _col(sch, "eboiler__p_kw")
     fuel_chp, fuel_b = _col(sch, "chp__fuel_kw"), _col(sch, "boiler__fuel_kw")
+    gas = gas_price_hi(fuel)
     if m.mode == "self_consumption":
         purchase = m.purchase_price_eur_mwh
         self_use_value = -self_use * f * purchase
@@ -234,8 +237,8 @@ def _step_euros(site: ConsumerSite | CHPSite, inputs: PlanInputs, sch: pd.DataFr
         "self_use_value": self_use_value,
         "import_cost": import_cost,
         "subsidy": -_col(sch, "subsidised_kw") * f * _subsidy_eur_mwh(site),
-        "gas_chp": fuel_chp * f * fuel.gas_price_eur_mwh,
-        "gas_boiler": fuel_b * f * fuel.gas_price_eur_mwh,
+        "gas_chp": fuel_chp * f * gas,
+        "gas_boiler": fuel_b * f * gas,
         "co2": (fuel_chp + fuel_b) * f * co2_cost_eur_per_mwh_fuel(fuel),
         "eboiler_power": eboiler,
         "start_cost": _col(sch, "chp__start") * site.chp.start_cost_eur,

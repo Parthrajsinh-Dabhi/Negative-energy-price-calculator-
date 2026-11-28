@@ -104,3 +104,33 @@ def test_chp_with_hourly_temperature_and_site_load():
     shape_mean = inp.heat_demand_kw_th.groupby(inp.index.date).mean()
     assert np.allclose(shape_mean, site.heat_demand.peak_kw_th)  # residential shape has mean 1 per day
     assert (inp.site_load_kw == 700.0).all() and inp.site_load_kw.index.equals(inp.index)
+
+
+def test_base_load_profile_uses_the_state_holidays():
+    # Thu 4 Jun 2026 is Fronleichnam: a holiday in Bavaria, a working day in Lower Saxony.
+    idx = day_index("2026-06-04")
+    prices = pd.Series(80.0, index=idx)
+    profile = dict(base_load_kw=100.0, base_load_daily_profile=[(6, 22, 300.0)])
+    assert prepare_inputs(_consumer(state="NI", **profile), prices).base_load_kw["2026-06-04 10:00"] == 300
+    assert prepare_inputs(_consumer(state="BY", **profile), prices).base_load_kw["2026-06-04 10:00"] == 100
+    assert prepare_inputs(_consumer(**profile), prices).base_load_kw["2026-06-04 10:00"] == 300  # national only
+
+
+def test_chp_heat_profile_uses_the_state_holidays():
+    site = sample_sites()["chp_1mw"]
+    assert site.state == "BY"
+    site.heat_demand.profile = "process"
+    idx = day_index("2026-06-04")
+    cold = pd.Series(0.0, index=idx)  # 0 degC: space heating part = (2400 - 300) * 15/27
+    space = (2400.0 - 300.0) * 15.0 / 27.0
+    by = prepare_inputs(site, pd.Series(80.0, index=idx), temperature_c=cold).heat_demand_kw_th
+    assert by.to_numpy() == pytest.approx(300.0 + 0.5 * space)        # holiday: half the process heat
+    site.state = "NI"
+    ni = prepare_inputs(site, pd.Series(80.0, index=idx), temperature_c=cold).heat_demand_kw_th
+    assert ni.to_numpy() == pytest.approx(300.0 + space)
+
+
+def test_unknown_state_is_rejected():
+    with pytest.raises(ValueError, match="unknown German state"):
+        _consumer(state="XX", base_load_kw=0.0)
+    assert _consumer(state="by", base_load_kw=0.0).state == "BY"

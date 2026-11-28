@@ -157,8 +157,9 @@ def _chp_site(**update) -> CHPSite:
         boiler=GasBoiler(q_max_kw_th=2000.0, eta=0.90),
         storage=HeatStorage(capacity_kwh_th=2000.0, level_start_kwh=1000.0, loss_frac_per_h=0.0),
         heat_demand=HeatDemand(base_kw_th=1000.0, peak_kw_th=1000.0),
-        # CO2: 0.2 t/MWh * 60 EUR/t = 12 EUR/MWh fuel -> fuel 52 EUR/MWh, boiler heat 52/0.9 = 57.78 EUR/MWh_th
-        fuel=Fuel(gas_price_eur_mwh=40.0, co2_price_eur_t=60.0, emission_factor_t_per_mwh=0.2),
+        # gas 40 EUR/MWh on Hi; CO2: 0.2 t/MWh * 60 EUR/t = 12 EUR/MWh fuel -> fuel 52 EUR/MWh,
+        # boiler heat 52/0.9 = 57.78 EUR/MWh_th
+        fuel=Fuel(gas_price_eur_mwh=40.0, gas_price_basis="hi", co2_price_eur_t=60.0, emission_factor_t_per_mwh=0.2),
         subsidy=KWKGSubsidy(surcharge_ct_kwh=8.0, annual_hours_cap=3000.0, hours_used_ytd=0.0),
         marketing=PowerMarketing(marketing_fee_eur_mwh=3.0),
     )
@@ -211,6 +212,20 @@ def test_chp_components_by_hand():
     assert k["power_mwh"] == pytest.approx(0.625) and k["heat_mwh"] == pytest.approx(0.75)
     assert k["chp_heat_share"] == pytest.approx(3000 / (3000 + 900))
     assert k["boiler_heat_mwh"] == pytest.approx(0.225) and k["unmet_heat_mwh"] == pytest.approx(0.025)
+
+
+def test_gas_bill_price_on_hs_is_converted_to_hi():
+    # The same 40 EUR/MWh quoted per MWh Hs (gas bill): per MWh Hi it is 40 * 1.11 = 44.40 EUR/MWh.
+    # Fuel columns are on Hi (p_el / eta_el), so gas_chp = 1.5625 MWh * 44.40 = 69.375 and
+    # gas_boiler = 0.25 * 44.40 = 11.10; CO2 per MWh Hi is unchanged (21.75).
+    site = _chp_site()
+    site = site.model_copy(update={"fuel": site.fuel.model_copy(update={"gas_price_basis": "hs"})})
+    e = evaluate(site, _chp_inputs(), _chp_schedule()).components_eur
+    assert e["gas_chp"] == pytest.approx(69.375, abs=CENT)
+    assert e["gas_boiler"] == pytest.approx(11.10, abs=CENT)
+    assert e["co2"] == pytest.approx(21.75, abs=CENT)
+    custom = site.model_copy(update={"fuel": site.fuel.model_copy(update={"hs_hi_ratio": 1.10})})
+    assert evaluate(custom, _chp_inputs(), _chp_schedule()).components_eur["gas_chp"] == pytest.approx(68.75, abs=CENT)
 
 
 def test_chp_sign_conventions():

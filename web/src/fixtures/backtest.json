@@ -1,0 +1,135 @@
+{
+ "id": "bt-mock",
+ "status": "done",
+ "progress": 1.0,
+ "result": {
+  "site_name": "Zementwerk (Beispiel)",
+  "role": "consumer",
+  "start": "2025-12-01",
+  "end": "2026-11-27",
+  "generated_at": "2026-11-27T13:05:41+01:00",
+  "months": [
+   {
+    "month": "2025-12",
+    "days": 31,
+    "baseline_eur": 716100.0,
+    "plan_eur": 688820.0,
+    "saving_eur": 27280.0,
+    "days_worse": 1
+   },
+   {
+    "month": "2026-01",
+    "days": 31,
+    "baseline_eur": 694400.0,
+    "plan_eur": 666190.0,
+    "saving_eur": 28210.0,
+    "days_worse": 1
+   },
+   {
+    "month": "2026-02",
+    "days": 28,
+    "baseline_eur": 596400.0,
+    "plan_eur": 568120.0,
+    "saving_eur": 28280.0,
+    "days_worse": 0
+   },
+   {
+    "month": "2026-03",
+    "days": 31,
+    "baseline_eur": 613800.0,
+    "plan_eur": 575360.0,
+    "saving_eur": 38440.0,
+    "days_worse": 0
+   },
+   {
+    "month": "2026-04",
+    "days": 30,
+    "baseline_eur": 558000.0,
+    "plan_eur": 512400.0,
+    "saving_eur": 45600.0,
+    "days_worse": 0
+   },
+   {
+    "month": "2026-05",
+    "days": 31,
+    "baseline_eur": 554900.0,
+    "plan_eur": 502510.0,
+    "saving_eur": 52390.0,
+    "days_worse": 0
+   },
+   {
+    "month": "2026-06",
+    "days": 30,
+    "baseline_eur": 528000.0,
+    "plan_eur": 473700.0,
+    "saving_eur": 54300.0,
+    "days_worse": 0
+   },
+   {
+    "month": "2026-07",
+    "days": 31,
+    "baseline_eur": 554900.0,
+    "plan_eur": 500340.0,
+    "saving_eur": 54560.0,
+    "days_worse": 0
+   },
+   {
+    "month": "2026-08",
+    "days": 31,
+    "baseline_eur": 570400.0,
+    "plan_eur": 526070.0,
+    "saving_eur": 44330.0,
+    "days_worse": 0
+   },
+   {
+    "month": "2026-09",
+    "days": 30,
+    "baseline_eur": 579000.0,
+    "plan_eur": 543600.0,
+    "saving_eur": 35400.0,
+    "days_worse": 1
+   },
+   {
+    "month": "2026-10",
+    "days": 31,
+    "baseline_eur": 641700.0,
+    "plan_eur": 612250.0,
+    "saving_eur": 29450.0,
+    "days_worse": 1
+   },
+   {
+    "month": "2026-11",
+    "days": 26,
+    "baseline_eur": 574600.0,
+    "plan_eur": 551980.0,
+    "saving_eur": 22620.0,
+    "days_worse": 2
+   }
+  ],
+  "totals": {
+   "baseline_eur": 7182200.0,
+   "plan_eur": 6697340.0,
+   "saving_eur": 484860.0,
+   "energy_saving_eur": 460860.0,
+   "capacity_charge_saving_eur": 24000.0,
+   "days": 361,
+   "days_worse": 6
+  },
+  "worst_month": {
+   "month": "2026-11",
+   "saving_eur": 22620.0
+  },
+  "worst_day": {
+   "date": "2026-11-12",
+   "saving_eur": -46.0
+  },
+  "kpis": {
+   "energy_shifted_mwh": 9184.0,
+   "avg_price_paid_plan_eur_mwh": 82.4,
+   "avg_price_paid_usual_eur_mwh": 91.7,
+   "peak_kw_plan": 8400.0,
+   "peak_kw_usual": 8600.0
+  },
+  "prices_source": "Energy-Charts (Bundesnetzagentur | SMARD.de), veröffentlichte Day-Ahead-Preise"
+ }
+}

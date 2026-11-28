@@ -9,3 +9,9 @@ cache/
 *.pkl
 prediction_log.csv
 reports/*.tmp
+web/node_modules/
+web/dist/
+reports/forecast_log.csv
+reports/alerts/
+alerts/sites/*.json
+!alerts/sites/example.json

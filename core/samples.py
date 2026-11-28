@@ -29,9 +29,9 @@ def _cement_mill() -> ConsumerSite:
         id="raw_mill", name="Raw mill 1", kind="mill",
         p_max_kw=2000.0,          # vertical roller mill incl. mill fan
         fill_per_kwh=0.05,        # ~20 kWh/t raw meal -> 0.05 t/kWh = 100 t/h at full power
-        drain_per_h=60.0,         # kiln feed 60 t/h raw meal (~36 t/h, ~870 t/day clinker)
+        drain_per_h=62.5,         # kiln feed 62.5 t/h raw meal = 1,500 t/day (~900 t/day clinker)
         buffer_unit="t",
-        level_start=600.0,        # silo level at midnight; lowest point is 06:00 (600 - 6 h * 60 t/h = 240 t)
+        level_start=600.0,        # silo level at midnight; lowest point is 06:00 (600 - 6 h * 62.5 t/h = 225 t)
         level_min=150.0,          # minimum stock so the kiln feed never runs dry
         level_max=1400.0,         # 1,500 t silo, ~93 % usable fill
         min_on_steps=8,           # 2 h minimum run: mill start-up/stabilisation of the grinding bed
@@ -39,7 +39,8 @@ def _cement_mill() -> ConsumerSite:
         max_starts_per_day=3,
         start_cost_eur=80.0,      # wear of the 2 MW motor/soft starter + off-spec meal while stabilising
         baseline_mode="fixed_hours",
-        baseline_hours=[(6.0, 22.0)],  # today: two shifts 06-22 -> 1,600 t/day vs. 1,440 t/day kiln demand
+        baseline_hours=[(6.0, 21.0)],  # today: runs 06:00-21:00 -> 1,500 t/day = kiln demand, so the silo
+                                       # returns to 600 t every midnight (600 -> 225 at 06:00 -> 787.5 -> 600)
     )
     tariff = Tariff(
         spot_share=0.7,                    # 70 % spot-indexed, 30 % hedged forward
@@ -51,6 +52,7 @@ def _cement_mill() -> ConsumerSite:
     )
     return ConsumerSite(
         name="Sample cement plant (raw mill + silo)",
+        state="BW",                                  # Swabian Jura limestone belt, Baden-Württemberg
         tariff=tariff,
         base_load_kw=6000.0,                         # kiln line, cement mills, crushers (not shifted here)
         base_load_daily_profile=[(6.0, 22.0, 6400.0)],  # +400 kW packing, dispatch, workshops on day shifts
@@ -89,6 +91,7 @@ def _cold_store() -> ConsumerSite:
     )
     return ConsumerSite(
         name="Sample cold store (frozen food)",
+        state="NI",                                  # food logistics hub in Lower Saxony
         tariff=tariff,
         base_load_kw=150.0,                           # lighting, offices, IT, door heaters
         base_load_daily_profile=[(6.0, 22.0, 220.0)],  # forklift charging and handling on shifts
@@ -132,6 +135,7 @@ def _ev_depot() -> ConsumerSite:
     )
     return ConsumerSite(
         name="Sample EV depot (30 delivery vans)",
+        state="NW",                                  # parcel depot in the Rhine-Ruhr area
         tariff=tariff,
         base_load_kw=80.0,                            # warehouse, lighting, IT
         base_load_daily_profile=[(6.0, 20.0, 150.0)],  # sorting conveyors and staff on weekday shifts
@@ -144,6 +148,7 @@ def _chp_1mw() -> CHPSite:
     """1 MWel gas engine CHP for a small district heating network, power sold via a direct marketer."""
     return CHPSite(
         name="Sample CHP 1 MWel (district heating)",
+        state="BY",               # municipal utility in Bavaria (weather: Nürnberg)
         chp=CHPUnit(
             p_el_max_kw=1000.0,
             p_el_min_kw=500.0,    # gas engines modulate down to ~50 % load
@@ -168,7 +173,8 @@ def _chp_1mw() -> CHPSite:
             profile="residential",
         ),
         fuel=Fuel(
-            gas_price_eur_mwh=45.0,  # contracted gas price (Hi) incl. grid/tax after §53a EnergieStG refund
+            gas_price_eur_mwh=45.0,  # contracted gas price from the bill, per MWh Hs, incl. grid/tax after the
+            gas_price_basis="hs",    # §53a EnergieStG refund; the engine uses 45 * 1.11 = 49.95 EUR/MWh Hi
             co2_scheme="nehs",       # 2.5 MW fuel < 20 MW: outside the EU ETS -> BEHG/nEHS
             co2_price_eur_t=NEHS_2026_PRICE_EUR_T,
             emission_factor_t_per_mwh=NATURAL_GAS_EF_T_PER_MWH,

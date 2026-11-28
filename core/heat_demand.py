@@ -52,7 +52,7 @@ _OFFICE_WORKDAY_24H = _normalised([0.4] * 7 + [1.0] * 11 + [0.4] * 6)
 NON_WORKING_DAY_FACTOR = 0.5
 
 
-def profile_shape(index: pd.DatetimeIndex, profile: str) -> pd.Series:
+def profile_shape(index: pd.DatetimeIndex, profile: str, state: str | None = None) -> pd.Series:
     """Intraday multiplier for the space-heating part, per 15-minute step.
 
     Shapes (24 hourly weights, normalised to a mean of 1 over a 24-hour day; on 23/25-hour DST
@@ -63,7 +63,7 @@ def profile_shape(index: pd.DatetimeIndex, profile: str) -> pd.Series:
     - "office": working days high 07:00-18:00 and 40 % of that outside (normalised: 1.48 / 0.59);
       weekends and public holidays flat 0.5.
     - "process": flat 1 on working days, flat 0.5 on weekends and public holidays.
-    Working days are core.rules.is_working_day (national holidays only).
+    Working days are core.rules.is_working_day in `state` (None = national holidays only).
     """
     idx = ensure_berlin(pd.DatetimeIndex(index))
     hours = np.asarray(hour_of_day(idx), dtype=float).astype(int)
@@ -72,10 +72,10 @@ def profile_shape(index: pd.DatetimeIndex, profile: str) -> pd.Series:
     elif profile == "residential":
         values = _RESIDENTIAL_24H[hours]
     elif profile == "office":
-        work = working_day_mask(idx).to_numpy()
+        work = working_day_mask(idx, state).to_numpy()
         values = np.where(work, _OFFICE_WORKDAY_24H[hours], NON_WORKING_DAY_FACTOR)
     elif profile == "process":
-        work = working_day_mask(idx).to_numpy()
+        work = working_day_mask(idx, state).to_numpy()
         values = np.where(work, 1.0, NON_WORKING_DAY_FACTOR)
     else:
         raise ValueError(f"unknown heat demand profile {profile!r}; use flat, residential, office or process")
@@ -99,14 +99,18 @@ def temperature_on_grid(temperature_c: pd.Series, index: pd.DatetimeIndex) -> pd
     return grid.reindex(idx).rename("temperature_c")
 
 
-def heat_demand_series(hd: HeatDemand, temperature_c: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
-    """Heat demand in kW_th per step of `index` from a temperature series (degC)."""
+def heat_demand_series(hd: HeatDemand, temperature_c: pd.Series, index: pd.DatetimeIndex,
+                       state: str | None = None) -> pd.Series:
+    """Heat demand in kW_th per step of `index` from a temperature series (degC).
+
+    `state` (federal state code) decides the working days of the office and process profiles.
+    """
     if hd.heating_limit_c <= hd.design_temp_c:
         raise ValueError("heating_limit_c must be above design_temp_c")
     idx = ensure_berlin(pd.DatetimeIndex(index))
     temp = temperature_on_grid(temperature_c, idx)
     frac = ((hd.heating_limit_c - temp) / (hd.heating_limit_c - hd.design_temp_c)).clip(0.0, 1.0)
-    space = (hd.peak_kw_th - hd.base_kw_th) * frac * profile_shape(idx, hd.profile)
+    space = (hd.peak_kw_th - hd.base_kw_th) * frac * profile_shape(idx, hd.profile, state)
     return (hd.base_kw_th + space).clip(lower=0.0).rename("heat_demand_kw_th")
 
 

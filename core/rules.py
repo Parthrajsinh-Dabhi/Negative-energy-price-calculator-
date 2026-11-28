@@ -10,21 +10,25 @@ Rules implemented:
   3300 h in 2026 falling by 200 h per year to 2500 h in 2030.
 - CO2 cost of natural gas: national ETS (nEHS / BEHG) for plants outside the EU ETS; in 2026 the
   BEHG price corridor is 55-65 EUR/t and the auctions cleared at the top of the corridor (65 EUR/t).
-- Natural gas emission factor 0.201 t CO2 per MWh fuel (lower heating value Hi).
-- Working days: Monday-Friday excluding NATIONAL German public holidays (holidays.Germany()).
-  State holidays (e.g. Fronleichnam, Reformationstag, Allerheiligen) are NOT included, because a
-  site's federal state is not part of the site model.
+- Natural gas emission factor 0.201 t CO2 per MWh fuel (lower heating value Hi), i.e. about
+  0.181 t per MWh on the gross calorific value (Hs).
+- Gas price basis: German gas bills and the TTF quote EUR per MWh Hs; efficiencies are on Hi, so
+  every gas cost uses `gas_price_hi(fuel)` = price_Hs * hs_hi_ratio (1.11 for H-gas).
+- Working days: Monday-Friday excluding the German public holidays of the site's federal state
+  (holidays.Germany(subdiv=state); national holidays only when the state is unknown).
 """
 
 from __future__ import annotations
 
 import datetime as dt
+from functools import lru_cache
 
 import holidays
+import numpy as np
 import pandas as pd
 
-from core.models import Fuel, GasBoiler, KWKGSubsidy
-from core.timegrid import TZ, local_dates
+from core.models import Fuel, GasBoiler, HighLoadWindows, KWKGSubsidy
+from core.timegrid import TZ, ensure_berlin, in_daily_windows, local_dates
 
 RULES_AS_OF = "2026-11-27"
 
@@ -39,6 +43,8 @@ NEHS_2026_PRICE_EUR_T = 65.0
 
 # Natural gas, t CO2 per MWh fuel on lower heating value (Hi). Same default as models.Fuel.
 NATURAL_GAS_EF_T_PER_MWH = 0.201
+# H-gas: gross calorific value (Hs) / lower heating value (Hi). Same default as models.Fuel.
+H_GAS_HS_HI_RATIO = 1.11
 
 SOURCES: dict[str, str] = {
     "kwkg_negative_prices": "KWKG §7(5): no surcharge for periods in which the day-ahead price is zero or negative; "
@@ -49,11 +55,11 @@ SOURCES: dict[str, str] = {
                  "corridor, 65 EUR/t.",
     "gas_emission_factor": "Natural gas 0.201 t CO2/MWh (Hi), i.e. about 55.8 t CO2/TJ: BEHG standard emission "
                            "factor for Erdgas (EBeV 2030, Anlage 1) / UBA CO2 emission factors.",
-    "public_holidays": "National German public holidays via the python 'holidays' package (holidays.Germany()); "
-                       "state-only holidays are not included.",
+    "gas_hs_hi": "Gas is billed per kWh Hs (gross calorific value, DVGW G 685); for H-gas Hs/Hi = 1.11, so a "
+                 "price per MWh Hs times 1.11 is the price per MWh Hi that CHP and boiler efficiencies refer to.",
+    "public_holidays": "German public holidays of the site's federal state via the python 'holidays' package "
+                       "(holidays.Germany(subdiv=state)); national holidays only if no state is given.",
 }
-
-_DE_HOLIDAYS = holidays.Germany()
 
 
 def annual_hours_cap(year: int, override: float | None = None) -> float:
@@ -126,6 +132,17 @@ def subsidy_shadow_price(sub: KWKGSubsidy | None, today, expected_flh_per_day: f
                    f"subsidised MWh now is valued {value:,.1f} EUR/MWh below the {surcharge:,.0f} EUR/MWh surcharge.")
 
 
+def gas_price_hi(fuel: Fuel) -> float:
+    """Gas price per MWh fuel on the lower heating value (Hi), the basis of all efficiencies.
+
+    A price on the Hs basis (gas bill, TTF) is multiplied by `fuel.hs_hi_ratio` (1 MWh Hi is
+    1.11 MWh Hs of H-gas); a price already on Hi is returned unchanged.
+    """
+    if fuel.gas_price_basis == "hs":
+        return fuel.gas_price_eur_mwh * fuel.hs_hi_ratio
+    return fuel.gas_price_eur_mwh
+
+
 def co2_cost_eur_per_mwh_fuel(fuel: Fuel) -> float:
     """CO2 cost per MWh of fuel (Hi): emission factor * CO2 price, or 0 if already in the gas price."""
     if fuel.co2_included_in_gas_price:
@@ -134,8 +151,8 @@ def co2_cost_eur_per_mwh_fuel(fuel: Fuel) -> float:
 
 
 def fuel_cost_eur_per_mwh(fuel: Fuel) -> float:
-    """All-in fuel cost per MWh fuel (Hi): gas price + CO2 cost."""
-    return fuel.gas_price_eur_mwh + co2_cost_eur_per_mwh_fuel(fuel)
+    """All-in fuel cost per MWh fuel (Hi): gas price on Hi (gas_price_hi) + CO2 cost."""
+    return gas_price_hi(fuel) + co2_cost_eur_per_mwh_fuel(fuel)
 
 
 def boiler_heat_cost_eur_per_mwh_th(fuel: Fuel, boiler: GasBoiler) -> float:
@@ -143,14 +160,33 @@ def boiler_heat_cost_eur_per_mwh_th(fuel: Fuel, boiler: GasBoiler) -> float:
     return fuel_cost_eur_per_mwh(fuel) / boiler.eta
 
 
-def is_working_day(day) -> bool:
-    """Monday-Friday and not a national German public holiday (state holidays are not included)."""
+@lru_cache(maxsize=None)
+def _public_holidays(state: str | None) -> holidays.HolidayBase:
+    """Holiday calendar of a federal state (national if None); years are filled in on demand."""
+    return holidays.Germany(subdiv=state)
+
+
+def is_working_day(day, state: str | None = None) -> bool:
+    """Monday-Friday and not a public holiday in `state` (ISO code, e.g. "BY"; None = national only)."""
     d = _as_date(day)
-    return d.weekday() < 5 and d not in _DE_HOLIDAYS
+    return d.weekday() < 5 and d not in _public_holidays(state)
 
 
-def working_day_mask(index: pd.DatetimeIndex) -> pd.Series:
-    """Boolean per step of a 15-minute index: does the step fall on a working day (local date)?"""
+def working_day_mask(index: pd.DatetimeIndex, state: str | None = None) -> pd.Series:
+    """Boolean per step of a 15-minute index: does the step fall on a working day (local date) in `state`?"""
     dates = local_dates(index)
-    flags = {d: is_working_day(d) for d in dates.unique()}
+    flags = {d: is_working_day(d, state) for d in dates.unique()}
     return pd.Series([flags[d] for d in dates], index=index, dtype=bool, name="working_day")
+
+
+def high_load_window_mask(index: pd.DatetimeIndex, hl: HighLoadWindows | None, state: str | None = None) -> np.ndarray:
+    """Steps inside a high-load window: a working day in `state`, a listed month, that month's daily windows."""
+    idx = ensure_berlin(pd.DatetimeIndex(index))
+    mask = np.zeros(len(idx), dtype=bool)
+    if hl is None or not hl.windows_by_month:
+        return mask
+    months = np.asarray(idx.month)
+    for month, windows in hl.windows_by_month.items():
+        if windows:
+            mask |= (months == month) & in_daily_windows(idx, windows).to_numpy()
+    return mask & working_day_mask(idx, state).to_numpy()

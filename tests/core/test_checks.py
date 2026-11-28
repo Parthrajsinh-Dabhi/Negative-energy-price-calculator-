@@ -375,6 +375,18 @@ def test_high_load_window_ignores_public_holiday():
     assert schedule_notes(site, inputs, consumer_schedule(site, inputs, [1, 1, 1, 1])) == []
 
 
+def test_high_load_window_uses_the_state_holidays():
+    index = horizon("2026-06-04 01:00", "2026-06-04 02:00")  # Fronleichnam: holiday in BY, not in NI
+    site = consumer_site(battery=False, level_max=1000.0)
+    site.tariff.high_load_windows = HighLoadWindows(windows_by_month={6: [(0.0, 24.0)]}, max_import_kw=0.0)
+    inputs = consumer_inputs(index=index)
+    sch = consumer_schedule(site, inputs, [1, 1, 1, 1])
+    site.state = "BY"
+    assert schedule_notes(site, inputs, sch) == []
+    site.state = "NI"
+    assert len(schedule_notes(site, inputs, sch)) == 4
+
+
 # --------------------------------------------------------------------------------------
 # CHP fixtures
 # --------------------------------------------------------------------------------------

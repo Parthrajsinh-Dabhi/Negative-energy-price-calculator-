@@ -1,0 +1,58 @@
+{
+ "rules_as_of": "2026-11-27",
+ "commodities": {
+  "ttf": {
+   "value": 88.0,
+   "unit": "EUR/MWh",
+   "as_of": "2026-11-18",
+   "source": "ICE Endex Dutch TTF natural gas, front-month settlement 18 Nov 2026 (mid-November 2026 range ~82-92 EUR/MWh); wholesale, excl. grid fees, taxes and CO2"
+  },
+  "eua": {
+   "value": 90.0,
+   "unit": "EUR/t",
+   "as_of": "2026-11-13",
+   "source": "EU ETS allowance (EUA), ICE Endex Dec-26 futures settlement 13 Nov 2026 (~90.1-90.5 EUR/t)"
+  },
+  "nehs": {
+   "value": 65.0,
+   "unit": "EUR/t",
+   "as_of": "2026",
+   "source": "BEHG 2026 corridor 55–65 €, auctions cleared at 65 €"
+  }
+ },
+ "kwkg_hours_cap": {
+  "2026": 3300,
+  "2027": 3100,
+  "2028": 2900,
+  "2029": 2700,
+  "2030": 2500
+ },
+ "defaults": {
+  "hs_hi_ratio": {
+   "value": 1.11,
+   "unit": "Hs/Hi",
+   "as_of": "2026-01-01",
+   "source": "H-Gas, Brennwert/Heizwert nach DVGW-Arbeitsblatt G 685"
+  },
+  "gas_emission_factor": {
+   "value": 0.201,
+   "unit": "t CO2/MWh (Hi)",
+   "as_of": "2026-01-01",
+   "source": "Natural gas 0.201 t CO2/MWh (Hi), i.e. about 55.8 t CO2/TJ: BEHG standard emission factor for Erdgas (EBeV 2030, Anlage 1) / UBA CO2 emission factors."
+  },
+  "nehs_corridor": {
+   "value": "55–65",
+   "unit": "€/t",
+   "as_of": "2026",
+   "source": "BEHG §10(2): 2026 auction corridor 55-65 EUR/t CO2; the 2026 auctions cleared at the top of the corridor, 65 EUR/t."
+  }
+ },
+ "sources": {
+  "kwkg_negative_prices": "KWKG §7(5): no surcharge for periods in which the day-ahead price is zero or negative; these periods do not count towards the annual full-load-hour cap.",
+  "kwkg_hours_cap": "KWKG §8(4) as amended 18.12.2025: surcharge for at most 3300 full-load hours per calendar year in 2026, 3100 (2027), 2900 (2028), 2700 (2029), 2500 (2030); previously 3500 h.",
+  "nehs_2026": "BEHG §10(2): 2026 auction corridor 55-65 EUR/t CO2; the 2026 auctions cleared at the top of the corridor, 65 EUR/t.",
+  "gas_emission_factor": "Natural gas 0.201 t CO2/MWh (Hi), i.e. about 55.8 t CO2/TJ: BEHG standard emission factor for Erdgas (EBeV 2030, Anlage 1) / UBA CO2 emission factors.",
+  "gas_hs_hi": "Gas is billed per kWh Hs (gross calorific value, DVGW G 685); for H-gas Hs/Hi = 1.11, so a price per MWh Hs times 1.11 is the price per MWh Hi that CHP and boiler efficiencies refer to.",
+  "public_holidays": "German public holidays of the site's federal state via the python 'holidays' package (holidays.Germany(subdiv=state)); national holidays only if no state is given."
+ }
+}

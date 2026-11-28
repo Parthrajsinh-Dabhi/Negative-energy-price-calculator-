@@ -17,7 +17,8 @@ Consumer site (per buffered load):
 - Battery idle (charge = discharge = 0, soc = soc_start; soc = 0 when there is no battery).
 - `pv_used = min(pv, base + sum p)`; `grid_import = base + sum p - pv_used` (surplus PV curtailed).
 - Warnings for every limit the usual operation violates: buffer bounds, min on/off time, max starts
-  per day, a new annual peak above `current_annual_peak_kw`, import above a high-load-window limit.
+  per day, a new annual peak above `current_annual_peak_kw`, import above a high-load-window limit
+  (working days of the site's state).
 
 CHP site (heat-led, "wärmegeführt"), with usable range `[lo, hi] = [storage.min_kwh, storage.max_level]`,
 `on_below = lo + baseline_on_below_frac * (hi - lo)`, `off_above = lo + baseline_off_above_frac * (hi - lo)`,
@@ -59,7 +60,7 @@ from core.models import (
     PlanInputs,
     PlanResult,
 )
-from core.rules import remaining_subsidised_hours, subsidy_eligible, working_day_mask
+from core.rules import high_load_window_mask, remaining_subsidised_hours, subsidy_eligible
 from core.timegrid import DT_H, TZ, ensure_berlin, in_daily_windows, local_dates
 
 _TOL = 1e-6
@@ -222,12 +223,7 @@ def _tariff_warnings(site: ConsumerSite, index: pd.DatetimeIndex, imp: np.ndarra
                    f"(current annual peak {peak_now:,.0f} kW).")
     hl = site.tariff.high_load_windows
     if hl is not None and len(imp):
-        idx = ensure_berlin(index)
-        in_window = np.zeros(len(idx), dtype=bool)
-        for month, windows in hl.windows_by_month.items():
-            if windows:
-                in_window |= (np.asarray(idx.month) == month) & in_daily_windows(idx, windows).to_numpy()
-        in_window &= working_day_mask(idx).to_numpy()
+        in_window = high_load_window_mask(index, hl, site.state)
         over = np.flatnonzero(in_window & (imp > hl.max_import_kw + _TOL * max(1.0, hl.max_import_kw)))
         if over.size:
             out.append(f"Usual operation imports up to {imp[over].max():,.0f} kW inside high-load windows, above "

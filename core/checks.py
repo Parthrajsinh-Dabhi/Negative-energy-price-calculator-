@@ -105,7 +105,8 @@ def schedule_notes(site: ConsumerSite | CHPSite, inputs: PlanInputs, schedule: p
 
     Consumer: a new annual peak (max grid import above `current_annual_peak_kw`, priced by the
     capacity charge) and every step above a high-load-window import limit (working days in the
-    listed months). CHP: every step with unmet heat demand. Same message format as check_schedule.
+    listed months; public holidays of the site's state are not working days). CHP: every step with
+    unmet heat demand. Same message format as check_schedule.
     """
     report = _Report(inputs.index, tol)
     if isinstance(site, ConsumerSite):
@@ -117,7 +118,7 @@ def schedule_notes(site: ConsumerSite | CHPSite, inputs: PlanInputs, schedule: p
                        f"new annual peak {imp[i_max]:.6g} kW > current_annual_peak_kw {peak_now:.6g} kW")
         hl = site.tariff.high_load_windows
         if hl is not None:
-            in_window = _high_load_mask(inputs.index, hl.windows_by_month)
+            in_window = _high_load_mask(inputs.index, hl.windows_by_month, site.state)
             over = in_window & (imp > hl.max_import_kw + tol * max(1.0, hl.max_import_kw))
             for i in np.flatnonzero(over):
                 report.add(i, "grid_import_kw",
@@ -477,15 +478,15 @@ def _check_chp(report: _Report, site: CHPSite, inputs: PlanInputs, sch: pd.DataF
 
 
 # --------------------------------------------------------------------------------------
-# Working days for high-load windows (Mon-Fri, not a German public holiday)
+# Working days for high-load windows (Mon-Fri, not a public holiday in the site's state)
 # --------------------------------------------------------------------------------------
 
 @lru_cache(maxsize=None)
-def _german_holidays(year: int) -> holidays.HolidayBase:
-    return holidays.Germany(years=year)
+def _german_holidays(year: int, state: Optional[str]) -> holidays.HolidayBase:
+    return holidays.Germany(years=year, subdiv=state)
 
 
-def _high_load_mask(index: pd.DatetimeIndex, windows_by_month: dict[int, list]) -> np.ndarray:
+def _high_load_mask(index: pd.DatetimeIndex, windows_by_month: dict[int, list], state: Optional[str]) -> np.ndarray:
     idx = ensure_berlin(pd.DatetimeIndex(index))
     mask = np.zeros(len(idx), dtype=bool)
     for month, windows in windows_by_month.items():
@@ -494,5 +495,5 @@ def _high_load_mask(index: pd.DatetimeIndex, windows_by_month: dict[int, list]) 
         in_window = in_daily_windows(idx, windows).to_numpy()
         for i in np.flatnonzero((idx.month == month) & in_window):
             d = idx[i].date()
-            mask[i] = d.weekday() < 5 and d not in _german_holidays(d.year)
+            mask[i] = d.weekday() < 5 and d not in _german_holidays(d.year, state)
     return mask

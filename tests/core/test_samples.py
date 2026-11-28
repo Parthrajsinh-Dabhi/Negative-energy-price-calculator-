@@ -110,8 +110,8 @@ def test_sample_sites_keys_types_and_fresh_copies():
 def test_sample_sites_match_the_spec():
     s = sample_sites()
     mill = s["cement_mill"].assets[0]
-    assert mill.p_max_kw == 2000 and mill.fill_per_kwh == 0.05 and mill.drain_per_h == 60
-    assert mill.baseline_mode == "fixed_hours" and mill.baseline_hours == [(6.0, 22.0)]
+    assert mill.p_max_kw == 2000 and mill.fill_per_kwh == 0.05 and mill.drain_per_h == 62.5
+    assert mill.baseline_mode == "fixed_hours" and mill.baseline_hours == [(6.0, 21.0)]
     assert s["cement_mill"].tariff.capacity_charge_eur_kw_year == 120 and s["cement_mill"].tariff.spot_share == 0.7
     cold = s["cold_store"].assets[0]
     assert cold.p_max_kw == 400 and cold.fill_per_kwh == 2.5 and cold.baseline_mode == "thermostat"
@@ -145,7 +145,7 @@ def test_consumer_capacity_covers_daily_drain(key):
 def test_specific_capacity_checks():
     s = sample_sites()
     mill = s["cement_mill"].assets[0]
-    assert mill.fill_per_kwh * mill.p_max_kw * 16 >= mill.drain_per_h * 24       # 1,600 t >= 1,440 t per day
+    assert mill.fill_per_kwh * mill.p_max_kw * 15 >= mill.drain_per_h * 24       # 1,500 t >= 1,500 t per day
     ev = s["ev_depot"].assets[0]
     driven = sum((b - a) * v for a, b, v in ev.drain_daily_profile)
     assert driven == pytest.approx(2400)                                         # ~2.4 MWh per night

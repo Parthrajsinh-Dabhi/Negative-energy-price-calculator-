@@ -74,7 +74,7 @@ def chp_site(prices, *, demand=50.0, index=IDX, p_min=50.0, storage=None, subsid
         name="test chp", chp=CHPUnit(**unit), boiler=GasBoiler(q_max_kw_th=200.0, eta=0.9), eboiler=eboiler,
         storage=storage or HeatStorage(capacity_kwh_th=200.0, level_start_kwh=100.0, loss_frac_per_h=0.0),
         heat_demand=HeatDemand(base_kw_th=demand, peak_kw_th=demand),
-        fuel=Fuel(gas_price_eur_mwh=40.0, co2_price_eur_t=0.0), subsidy=subsidy,
+        fuel=Fuel(gas_price_eur_mwh=40.0, gas_price_basis="hi", co2_price_eur_t=0.0), subsidy=subsidy,
         marketing=marketing or PowerMarketing())
     inputs = PlanInputs(index=index, price_eur_mwh=pd.Series(prices, index=index, dtype=float),
                         heat_demand_kw_th=pd.Series(demand, index=index, dtype=float),
@@ -180,6 +180,17 @@ def test_high_load_window_keeps_import_below_limit_on_working_days_only():
     site, inp = consumer(prices, base=50.0, hl=hl, index=saturday)
     res = solve(site, inp, {"mill": 50.0}, **EXACT)
     assert on_steps(res) == [0, 1]  # windows do not apply at the weekend
+
+
+def test_high_load_windows_do_not_apply_on_state_holidays():
+    # Thu 4 Jun 2026 (Fronleichnam): a working day in Lower Saxony, a public holiday in Bavaria.
+    prices = [5, 5, 20, 30, 50, 50, 50, 50]
+    hl = HighLoadWindows(windows_by_month={6: [(0.0, 0.5)]}, max_import_kw=60.0)
+    index = horizon("2026-06-04 00:00", "2026-06-04 02:00")
+    site, inp = consumer(prices, base=50.0, hl=hl, index=index)
+    for state, expected in (("NI", [2, 3]), ("BY", [0, 1])):
+        res = solve(site.model_copy(update={"state": state}), inp, {"mill": 50.0}, **EXACT)
+        assert on_steps(res) == expected, state
 
 
 def _battery_only(high_price: float):

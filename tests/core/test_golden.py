@@ -7,7 +7,7 @@ energy cost of a step = kW * 0.25 h * EUR/MWh / 1000 (docs/ENGINE_SPEC.md §0).
 Common CHP data (cases 5-7): 100 kW_el non-modulating CHP (p_min = p_max), eta_el 0.40,
 eta_th 0.50 -> 125 kW_th heat and 250 kW fuel while on; per step 25 kWh_el, 31.25 kWh_th,
 62.5 kWh fuel. Gas 40 EUR/MWh, nEHS 65 EUR/t * 0.201 t/MWh = 13.065 EUR/MWh -> fuel 53.065 EUR/MWh,
-i.e. 3.3166 EUR fuel per CHP step. Boiler eta 0.9 -> heat from the boiler 58.961 EUR/MWh_th,
+i.e. 3.3166 EUR fuel per CHP step (gas quoted per MWh Hi, so no Hs conversion). Boiler eta 0.9 -> heat from the boiler 58.961 EUR/MWh_th,
 1.8425 EUR for the 31.25 kWh_th of one CHP step. KWKG 8 ct/kWh = 80 EUR/MWh on feed-in when
 price > 0; direct-marketing fee 3 EUR/MWh. Flat heat demand 62.5 kW_th (base = peak, so the
 temperature does not matter): 8 steps need 8 * 62.5 * 0.25 = 125 kWh_th = 4 CHP steps.
@@ -231,7 +231,7 @@ def chp_site(min_on: int = 1, min_off: int = 1, start_cost: float = 5.0, p_min: 
         boiler=GasBoiler(q_max_kw_th=200.0, eta=0.9),
         storage=HeatStorage(capacity_kwh_th=200.0, level_start_kwh=100.0, min_kwh=0.0, loss_frac_per_h=0.0),
         heat_demand=HeatDemand(base_kw_th=62.5, peak_kw_th=62.5, profile="flat"),
-        fuel=Fuel(gas_price_eur_mwh=40.0, co2_scheme="nehs", co2_price_eur_t=65.0),
+        fuel=Fuel(gas_price_eur_mwh=40.0, gas_price_basis="hi", co2_scheme="nehs", co2_price_eur_t=65.0),
         subsidy=KWKGSubsidy(surcharge_ct_kwh=8.0, applies_to="feed_in", annual_hours_cap=3300.0,
                             hours_used_ytd=1000.0),
         marketing=PowerMarketing(mode="feed_in", marketing_fee_eur_mwh=3.0))

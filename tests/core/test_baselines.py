@@ -81,13 +81,13 @@ def test_cement_mill_runs_its_two_shifts(prices):
     inp, res = _run(site, sample_prices(prices))
     sch = res.schedule
     on = sch["raw_mill__on"].to_numpy()
-    assert on.sum() * DT_H == 32.0                       # 06-22 on two days
-    assert (on == in_daily_windows(inp.index, [(6.0, 22.0)]).to_numpy()).all()
+    assert on.sum() * DT_H == 30.0                       # 06-21 on two days
+    assert (on == in_daily_windows(inp.index, [(6.0, 21.0)]).to_numpy()).all()
     assert sch["raw_mill__start"].sum() == 2
     assert set(sch.loc[on == 1, "raw_mill__p_kw"]) == {2000.0}
-    # silo: 600 t start, -60 t/h at night, +40 t/h net on shifts
-    assert sch["raw_mill__level"].iloc[23] == pytest.approx(600 - 6 * 60)
-    assert sch["raw_mill__level"].iloc[-1] == pytest.approx(600 + 2 * (16 * 100 - 24 * 60))
+    # silo: 600 t start, -62.5 t/h at night, +37.5 t/h net while the mill runs; balanced per day
+    assert sch["raw_mill__level"].iloc[23] == pytest.approx(600 - 6 * 62.5)
+    assert sch["raw_mill__level"].iloc[-1] == pytest.approx(600 + 2 * (15 * 100 - 24 * 62.5))
 
 
 def test_cold_store_thermostat_cycles_and_respects_min_times():
@@ -158,9 +158,9 @@ def test_no_battery_soc_column_is_zero():
 
 def test_buffer_violation_is_warned_not_clipped():
     site = sample_sites()["cement_mill"]
-    site.assets[0].level_start = 300.0      # 300 - 6 h * 60 t/h = -60 t before the mill starts
+    site.assets[0].level_start = 300.0      # 300 - 6 h * 62.5 t/h = -75 t before the mill starts
     _, res = _run(site, sample_prices("winter"))
-    assert res.schedule["raw_mill__level"].min() == pytest.approx(-60.0)
+    assert res.schedule["raw_mill__level"].min() == pytest.approx(-75.0)
     assert any("below the minimum" in w and "Raw mill 1" in w for w in res.warnings)
 
 
@@ -187,6 +187,19 @@ def test_new_peak_and_high_load_window_warnings():
     prices = pd.Series(100.0, index=day_index("2026-11-30", days=1))  # Monday: day-shift base 6,400 kW
     _, res = _run(site, prices)
     assert any("new annual peak of 8,400 kW" in w for w in res.warnings)
+    assert any("high-load windows" in w for w in res.warnings)
+
+
+def test_high_load_window_warning_honours_the_state_holidays():
+    from core.models import HighLoadWindows
+    site = sample_sites()["cement_mill"]
+    assert site.state == "BW"
+    site.tariff.high_load_windows = HighLoadWindows(windows_by_month={6: [(8.0, 12.0)]}, max_import_kw=6000.0)
+    prices = pd.Series(100.0, index=day_index("2026-06-04", days=1))  # Fronleichnam: holiday in BW
+    _, res = _run(site, prices)
+    assert not any("high-load windows" in w for w in res.warnings)
+    site.state = "NI"                                                   # a working day in Lower Saxony
+    _, res = _run(site, prices)
     assert any("high-load windows" in w for w in res.warnings)
 
 

@@ -21,10 +21,25 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Annotated, Literal, Optional, Union
 
+import holidays
 import pandas as pd
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Hours = tuple[float, float]  # daily local window (start_hour, end_hour), end exclusive, may wrap midnight
+
+STATE_FIELD_DESCRIPTION = ("federal state as ISO 3166-2:DE subdivision code without 'DE-' (e.g. 'BY', 'NW', 'BW'); "
+                           "its public holidays are not working days. None = national holidays only")
+
+
+def _check_state(state: Optional[str]) -> Optional[str]:
+    """Normalise a federal-state code and reject codes the holiday calendar does not know."""
+    if state is None:
+        return None
+    code = state.strip()
+    known = {s.upper(): s for s in holidays.Germany.subdivisions}
+    if code.upper() not in known:
+        raise ValueError(f"unknown German state {state!r}; use one of {', '.join(sorted(known.values()))}")
+    return known[code.upper()]
 
 
 # --------------------------------------------------------------------------------------
@@ -35,7 +50,7 @@ class HighLoadWindows(BaseModel):
     """Grid operator's peak-load time windows (Hochlastzeitfenster, StromNEV §19(2) 'atypical use').
 
     Only relevant for sites with an atypical-use grid-fee agreement. Applies on working days
-    (Mon-Fri, excluding German public holidays) in the listed months.
+    (Mon-Fri, excluding the German public holidays of the site's state) in the listed months.
     """
     windows_by_month: dict[int, list[Hours]] = Field(
         default_factory=dict, description="month (1-12) -> list of daily windows")
@@ -121,6 +136,7 @@ class Battery(BaseModel):
 class ConsumerSite(BaseModel):
     role: Literal["consumer"] = "consumer"
     name: str
+    state: Optional[str] = Field(None, description=STATE_FIELD_DESCRIPTION)
     tariff: Tariff
     base_load_kw: Union[float, list[float]] = Field(
         ..., description="non-flexible site load: constant or one value per step")
@@ -130,6 +146,11 @@ class ConsumerSite(BaseModel):
     assets: list[BufferedLoad] = Field(default_factory=list)
     battery: Optional[Battery] = None
     pv_kw: Optional[Union[float, list[float]]] = Field(None, description="PV generation per step (used on site, surplus curtailed)")
+
+    @field_validator("state")
+    @classmethod
+    def _known_state(cls, v: Optional[str]) -> Optional[str]:
+        return _check_state(v)
 
 
 # --------------------------------------------------------------------------------------
@@ -190,7 +211,14 @@ class HeatDemand(BaseModel):
 
 
 class Fuel(BaseModel):
-    gas_price_eur_mwh: float = Field(..., ge=0, description="effective gas price per MWh (Hi), incl. grid/tax after refunds")
+    """Gas and CO2 prices. Efficiencies are on the lower heating value (Hi); German gas bills and the TTF
+    quote EUR per MWh on the gross calorific value (Hs). core.rules.gas_price_hi converts:
+    price per MWh_Hi = price per MWh_Hs * hs_hi_ratio (1.11 for H-gas)."""
+    gas_price_eur_mwh: float = Field(..., ge=0, description="effective gas price per MWh incl. grid/tax after refunds, "
+                                                            "on the basis given by gas_price_basis")
+    gas_price_basis: Literal["hs", "hi"] = Field("hs", description="hs: per MWh gross calorific value (gas bill, TTF); "
+                                                                   "hi: per MWh lower heating value")
+    hs_hi_ratio: float = Field(1.11, ge=1.0, le=1.2, description="Hs/Hi ratio of the gas (H-gas 1.11, L-gas ~1.10)")
     co2_scheme: Literal["nehs", "eu_ets"] = "nehs"
     co2_price_eur_t: float = Field(..., ge=0)
     co2_included_in_gas_price: bool = False
@@ -227,6 +255,7 @@ class PowerMarketing(BaseModel):
 class CHPSite(BaseModel):
     role: Literal["chp"] = "chp"
     name: str
+    state: Optional[str] = Field(None, description=STATE_FIELD_DESCRIPTION)
     chp: CHPUnit
     boiler: GasBoiler
     eboiler: Optional[ElectricBoiler] = None
@@ -238,6 +267,11 @@ class CHPSite(BaseModel):
     # Heat-led ("wärmegeführt") baseline thermostat on the heat store, as fraction of usable range:
     baseline_on_below_frac: float = Field(0.3, ge=0, le=1)
     baseline_off_above_frac: float = Field(0.9, ge=0, le=1)
+
+    @field_validator("state")
+    @classmethod
+    def _known_state(cls, v: Optional[str]) -> Optional[str]:
+        return _check_state(v)
 
 
 Site = Annotated[Union[ConsumerSite, CHPSite], Field(discriminator="role")]
@@ -306,8 +340,13 @@ class CostBreakdown:
 
 @dataclass
 class Comparison:
-    """plan vs baseline over the same horizon. saving_eur > 0 means the plan is better."""
+    """plan vs baseline over the same horizon. saving_eur > 0 means the plan is better.
+
+    saving_range_eur: (lowest, highest) saving when plan and baseline are re-priced at the P10 and P90
+    price bands of a forecast (core.planner); None for published prices.
+    """
     saving_eur: float
     baseline: CostBreakdown
     plan: CostBreakdown
     delta_components_eur: dict[str, float]  # baseline - plan, per component
+    saving_range_eur: Optional[tuple[float, float]] = None

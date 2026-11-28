@@ -1,0 +1,348 @@
+{
+ "cement_mill": {
+  "label_de": "Zementmühle",
+  "label_en": "Cement mill",
+  "description_de": "Rohmühle mit 2 MW füllt ein 1.500-t-Silo, der Ofen zieht rund um die Uhr ab.",
+  "description_en": "A 2 MW raw mill fills a 1,500 t silo; the kiln draws from it around the clock.",
+  "role": "consumer",
+  "site": {
+   "role": "consumer",
+   "name": "Zementwerk (Beispiel)",
+   "state": "BW",
+   "tariff": {
+    "spot_share": 0.7,
+    "fixed_price_eur_mwh": 92.0,
+    "grid_energy_charge_eur_mwh": 8.0,
+    "levies_eur_mwh": 5.0,
+    "capacity_charge_eur_kw_year": 120.0,
+    "current_annual_peak_kw": 8600.0,
+    "high_load_windows": null
+   },
+   "base_load_kw": 6000.0,
+   "base_load_daily_profile": [
+    [
+     6.0,
+     22.0,
+     6400.0
+    ]
+   ],
+   "assets": [
+    {
+     "id": "raw_mill",
+     "name": "Rohmühle 1",
+     "kind": "mill",
+     "p_max_kw": 2000.0,
+     "p_min_kw": 0.0,
+     "modulating": false,
+     "buffer_unit": "t",
+     "fill_per_kwh": 0.05,
+     "drain_per_h": 60.0,
+     "drain_daily_profile": null,
+     "level_start": 600.0,
+     "level_min": 150.0,
+     "level_max": 1400.0,
+     "min_on_steps": 8,
+     "min_off_steps": 4,
+     "max_starts_per_day": 3,
+     "available_windows": null,
+     "start_cost_eur": 80.0,
+     "baseline_mode": "fixed_hours",
+     "baseline_hours": [
+      [
+       6.0,
+       22.0
+      ]
+     ],
+     "thermostat_on_below": null,
+     "thermostat_off_above": null
+    }
+   ],
+   "battery": null,
+   "pv_kw": null
+  }
+ },
+ "cold_store": {
+  "label_de": "Kühlhaus",
+  "label_en": "Cold store",
+  "description_de": "Tiefkühllager mit 400 kW Verdichtern – die Ware speichert Kälte.",
+  "description_en": "Frozen-food warehouse with 400 kW compressors – the goods store cold.",
+  "role": "consumer",
+  "site": {
+   "role": "consumer",
+   "name": "Kühlhaus (Beispiel)",
+   "state": "NI",
+   "tariff": {
+    "spot_share": 1.0,
+    "fixed_price_eur_mwh": 0.0,
+    "grid_energy_charge_eur_mwh": 28.0,
+    "levies_eur_mwh": 40.0,
+    "capacity_charge_eur_kw_year": 105.0,
+    "current_annual_peak_kw": 650.0,
+    "high_load_windows": null
+   },
+   "base_load_kw": 150.0,
+   "base_load_daily_profile": [
+    [
+     6.0,
+     22.0,
+     220.0
+    ]
+   ],
+   "assets": [
+    {
+     "id": "freezer",
+     "name": "Verdichter Tiefkühlung",
+     "kind": "cold_store",
+     "p_max_kw": 400.0,
+     "p_min_kw": 100.0,
+     "modulating": true,
+     "buffer_unit": "kWh_th",
+     "fill_per_kwh": 2.5,
+     "drain_per_h": 450.0,
+     "drain_daily_profile": [
+      [
+       6.0,
+       22.0,
+       600.0
+      ]
+     ],
+     "level_start": 3000.0,
+     "level_min": 0.0,
+     "level_max": 6000.0,
+     "min_on_steps": 2,
+     "min_off_steps": 2,
+     "max_starts_per_day": null,
+     "available_windows": null,
+     "start_cost_eur": 0.0,
+     "baseline_mode": "thermostat",
+     "baseline_hours": [],
+     "thermostat_on_below": 1500.0,
+     "thermostat_off_above": 5000.0
+    }
+   ],
+   "battery": null,
+   "pv_kw": null
+  }
+ },
+ "ev_depot": {
+  "label_de": "E-Flotte",
+  "label_en": "EV fleet",
+  "description_de": "30 E-Transporter laden nachts im Depot, dazu ein Batteriespeicher mit 200 kWh.",
+  "description_en": "30 electric vans charge overnight at the depot, plus a 200 kWh battery.",
+  "role": "consumer",
+  "site": {
+   "role": "consumer",
+   "name": "E-Depot (Beispiel)",
+   "state": "NW",
+   "tariff": {
+    "spot_share": 1.0,
+    "fixed_price_eur_mwh": 0.0,
+    "grid_energy_charge_eur_mwh": 50.0,
+    "levies_eur_mwh": 40.0,
+    "capacity_charge_eur_kw_year": 20.0,
+    "current_annual_peak_kw": 760.0,
+    "high_load_windows": null
+   },
+   "base_load_kw": 80.0,
+   "base_load_daily_profile": [
+    [
+     6.0,
+     20.0,
+     150.0
+    ]
+   ],
+   "assets": [
+    {
+     "id": "ev_fleet",
+     "name": "Laden E-Transporter",
+     "kind": "ev_fleet",
+     "p_max_kw": 600.0,
+     "p_min_kw": 30.0,
+     "modulating": true,
+     "buffer_unit": "kWh",
+     "fill_per_kwh": 0.94,
+     "drain_per_h": 0.0,
+     "drain_daily_profile": [
+      [
+       7.0,
+       17.0,
+       240.0
+      ]
+     ],
+     "level_start": 3100.0,
+     "level_min": 450.0,
+     "level_max": 3300.0,
+     "min_on_steps": 1,
+     "min_off_steps": 1,
+     "max_starts_per_day": null,
+     "available_windows": [
+      [
+       18.0,
+       6.0
+      ]
+     ],
+     "start_cost_eur": 0.0,
+     "baseline_mode": "fixed_hours",
+     "baseline_hours": [
+      [
+       18.0,
+       22.25
+      ]
+     ],
+     "thermostat_on_below": null,
+     "thermostat_off_above": null
+    }
+   ],
+   "battery": {
+    "capacity_kwh": 200.0,
+    "p_charge_max_kw": 100.0,
+    "p_discharge_max_kw": 100.0,
+    "eta_charge": 0.95,
+    "eta_discharge": 0.95,
+    "soc_start_kwh": 100.0,
+    "soc_min_kwh": 20.0,
+    "soc_max_kwh": null,
+    "max_cycles_per_day": 1.0
+   },
+   "pv_kw": null
+  }
+ },
+ "chp_1mw": {
+  "label_de": "BHKW 1 MW",
+  "label_en": "CHP 1 MW",
+  "description_de": "Gasmotor mit 1 MW für ein Nahwärmenetz, Wärmespeicher 50 m³, Strom über einen Direktvermarkter.",
+  "description_en": "1 MW gas engine for a district heating network, 50 m³ heat store, power sold via a direct marketer.",
+  "role": "chp",
+  "site": {
+   "role": "chp",
+   "name": "BHKW 1 MW (Beispiel)",
+   "state": "BY",
+   "chp": {
+    "p_el_max_kw": 1000.0,
+    "p_el_min_kw": 500.0,
+    "eta_el": 0.4,
+    "eta_th": 0.48,
+    "start_cost_eur": 15.0,
+    "min_on_steps": 8,
+    "min_off_steps": 4,
+    "max_starts_per_day": 4,
+    "initially_on": false,
+    "unavailable": []
+   },
+   "boiler": {
+    "q_max_kw_th": 2500.0,
+    "eta": 0.92
+   },
+   "eboiler": null,
+   "storage": {
+    "capacity_kwh_th": 2300.0,
+    "level_start_kwh": 1150.0,
+    "min_kwh": 0.0,
+    "max_kwh": null,
+    "loss_frac_per_h": 0.005
+   },
+   "heat_demand": {
+    "base_kw_th": 300.0,
+    "peak_kw_th": 2400.0,
+    "design_temp_c": -12.0,
+    "heating_limit_c": 15.0,
+    "profile": "residential"
+   },
+   "fuel": {
+    "gas_price_eur_mwh": 45.0,
+    "gas_price_basis": "hs",
+    "hs_hi_ratio": 1.11,
+    "co2_scheme": "nehs",
+    "co2_price_eur_t": 65.0,
+    "co2_included_in_gas_price": false,
+    "emission_factor_t_per_mwh": 0.201
+   },
+   "subsidy": {
+    "enabled": true,
+    "surcharge_ct_kwh": 8.0,
+    "applies_to": "feed_in",
+    "annual_hours_cap": null,
+    "hours_used_ytd": 3000.0
+   },
+   "marketing": {
+    "mode": "feed_in",
+    "marketing_fee_eur_mwh": 3.0,
+    "site_load_kw": null,
+    "purchase_price_eur_mwh": null
+   },
+   "baseline_on_below_frac": 0.3,
+   "baseline_off_above_frac": 0.9
+  }
+ },
+ "chp_eboiler": {
+  "label_de": "BHKW + E-Kessel",
+  "label_en": "CHP + e-boiler",
+  "description_de": "Wie BHKW 1 MW, dazu ein Elektrokessel mit 1 MW und Eigenverbrauch im Werk.",
+  "description_en": "As CHP 1 MW, plus a 1 MW electric boiler and self-consumption at the factory.",
+  "role": "chp",
+  "site": {
+   "role": "chp",
+   "name": "BHKW + E-Kessel (Beispiel)",
+   "state": "BY",
+   "chp": {
+    "p_el_max_kw": 1000.0,
+    "p_el_min_kw": 500.0,
+    "eta_el": 0.4,
+    "eta_th": 0.48,
+    "start_cost_eur": 15.0,
+    "min_on_steps": 8,
+    "min_off_steps": 4,
+    "max_starts_per_day": 4,
+    "initially_on": false,
+    "unavailable": []
+   },
+   "boiler": {
+    "q_max_kw_th": 2500.0,
+    "eta": 0.92
+   },
+   "eboiler": {
+    "p_max_kw": 1000.0,
+    "eta": 0.99,
+    "extra_charges_eur_mwh": 25.0
+   },
+   "storage": {
+    "capacity_kwh_th": 2300.0,
+    "level_start_kwh": 1150.0,
+    "min_kwh": 0.0,
+    "max_kwh": null,
+    "loss_frac_per_h": 0.005
+   },
+   "heat_demand": {
+    "base_kw_th": 300.0,
+    "peak_kw_th": 2400.0,
+    "design_temp_c": -12.0,
+    "heating_limit_c": 15.0,
+    "profile": "residential"
+   },
+   "fuel": {
+    "gas_price_eur_mwh": 45.0,
+    "gas_price_basis": "hs",
+    "hs_hi_ratio": 1.11,
+    "co2_scheme": "nehs",
+    "co2_price_eur_t": 65.0,
+    "co2_included_in_gas_price": false,
+    "emission_factor_t_per_mwh": 0.201
+   },
+   "subsidy": {
+    "enabled": true,
+    "surcharge_ct_kwh": 8.0,
+    "applies_to": "feed_in",
+    "annual_hours_cap": null,
+    "hours_used_ytd": 3000.0
+   },
+   "marketing": {
+    "mode": "self_consumption",
+    "marketing_fee_eur_mwh": 3.0,
+    "site_load_kw": 700.0,
+    "purchase_price_eur_mwh": 180.0
+   },
+   "baseline_on_below_frac": 0.3,
+   "baseline_off_above_frac": 0.9
+  }
+ }
+}

@@ -70,6 +70,15 @@ def test_profile_shapes():
     assert np.allclose(profile_shape(monday, "process"), 1.0)
     assert np.allclose(profile_shape(sunday, "process"), 0.5)
     assert np.allclose(profile_shape(day_index("2026-12-25"), "process"), 0.5)   # public holiday
+    fronleichnam = day_index("2026-06-04")                                       # holiday in BY, not in NI
+    assert np.allclose(profile_shape(fronleichnam, "process"), 1.0)
+    assert np.allclose(profile_shape(fronleichnam, "process", state="NI"), 1.0)
+    assert np.allclose(profile_shape(fronleichnam, "process", state="BY"), 0.5)
+    assert np.allclose(profile_shape(fronleichnam, "office", state="BY"), 0.5)
+    hd = HeatDemand(base_kw_th=0.0, peak_kw_th=270.0, profile="process")
+    cold = pd.Series(-12.0, index=fronleichnam)
+    assert np.allclose(heat_demand_series(hd, cold, fronleichnam, state="BY"), 135.0)
+    assert np.allclose(heat_demand_series(hd, cold, fronleichnam), 270.0)
     with pytest.raises(ValueError):
         profile_shape(monday, "hospital")
 
