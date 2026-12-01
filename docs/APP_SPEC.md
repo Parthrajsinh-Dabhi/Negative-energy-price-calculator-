@@ -1,8 +1,8 @@
-# Phases 2–5: backtest, new app, week-ahead forecast, polish
+# Phases 2 to 5: backtest, new app, week-ahead forecast, polish
 
-Builds on `docs/ENGINE_SPEC.md` (engine contract). Goal: usability and decision logic 8–9.
+Builds on `docs/ENGINE_SPEC.md` (engine contract). Goal: usability and decision logic 8 to 9.
 **Five-second test:** on opening "Tomorrow", an energy manager or CHP operator sees what to run, what it is
-worth vs. their usual operation, and why — without reading a caption.
+worth vs. their usual operation, and why, without reading a caption.
 
 ## A. Follow-ups from review of Phase 1 (do first)
 
@@ -18,7 +18,7 @@ worth vs. their usual operation, and why — without reading a caption.
 3. **Dated, editable defaults.** Every default the user did not type (gas, CO2, KWKG cap, grid fees) is shown
    with its source and date and can be overridden in setup. The API returns `assumptions: [{key, value, unit, source, as_of, user_set}]`.
 
-## B. Phase 2 — backtest (`backtest/`)
+## B. Phase 2, backtest (`backtest/`)
 
 `backtest/run.py`: `run_backtest(site, start, end, *, temperature=None, progress=None) -> BacktestResult`
 - For each local day D in [start, end): inputs = published prices of day D (Energy-Charts history; hourly before
@@ -38,7 +38,7 @@ worth vs. their usual operation, and why — without reading a caption.
 - Speed: one day solve < 1 s; a 2-year backtest for one site < 15 min; use multiprocessing per month if needed
   (state carries over, so parallelise across sites, not days).
 
-## C. Phase 4 — week-ahead price forecast (`forecast/`)
+## C. Phase 4, week-ahead price forecast (`forecast/`)
 
 The old classifier predicts 1 h ahead, which adds nothing for published hours. New model forecasts hours that are
 **not yet published**: tomorrow before the 12:00 auction, and D+2..D+7.
@@ -49,9 +49,9 @@ The old classifier predicts 1 h ahead, which adds nothing for published hours. N
   archived forecasts) for 2024-01..2026-11 to avoid using actual weather as if it were a forecast; if a lead time
   cannot be reproduced, document the approximation.
 - Model: XGBoost quantile regression (`objective="reg:quantileerror"`, alpha 0.1/0.5/0.9) on hourly price, lead-time
-  buckets (D+1, D+2–3, D+4–7). P(negative) = calibrated classifier or from quantiles — pick the better-calibrated one.
+  buckets (D+1, D+2 to 3, D+4 to 7). P(negative) = calibrated classifier or from quantiles, pick the better-calibrated one.
 - Evaluate on 2026-06..2026-11 (time split): MAE of P50 vs "same hour last week" and vs "same hour yesterday" baselines,
-  P10–P90 coverage (target ~80%), PR-AUC for negative hours per lead time. Write `reports/forecast_eval.md`.
+  P10 to P90 coverage (target ~80%), PR-AUC for negative hours per lead time. Write `reports/forecast_eval.md`.
 - `forecast/service.py`: `week_ahead(now=None) -> DataFrame[t, p10, p50, p90, prob_negative, lead_days]` (hourly →
   15-min ffill), cached. Saved model in `forecast/models/price_quantiles.joblib`.
 - Planner integration: `plan(..., use_forecast=True)` extends the horizon with P50 prices (flag `price_is_forecast`),
@@ -59,7 +59,7 @@ The old classifier predicts 1 h ahead, which adds nothing for published hours. N
 - Prediction log: every served forecast is logged (`reports/forecast_log.csv`, gitignored); a function fills actuals
   later and computes calibration for the Trust page.
 
-## D. Phase 3 — the app
+## D. Phase 3, the app
 
 ### Architecture
 - `api/` FastAPI (Python): wraps core/, data/, backtest/, forecast/. `uvicorn api.main:app` serves the API under
@@ -91,9 +91,9 @@ The old classifier predicts 1 h ahead, which adds nothing for published hours. N
 - Errors: `{error, message_de, message_en}` with HTTP status; never a stack trace to the user.
 
 ### Screens (both roles separated from the first click; no shared sidebar)
-1. **Start** — two big cards: "Ich verbrauche Strom (Energiemanager)" / "Ich betreibe ein BHKW". Below: "Mit Beispiel
+1. **Start**, two big cards: "Ich verbrauche Strom (Energiemanager)" / "Ich betreibe ein BHKW". Below: "Mit Beispiel
    starten" chips (Zementmühle, Kühlhaus, E-Flotte / BHKW 1 MW, BHKW + E-Kessel).
-2. **Setup wizard** (≤ 5 min, 3–4 steps, every field with unit, typical value hint and "Weiß ich nicht → typischen Wert
+2. **Setup wizard** (≤ 5 min, 3 to 4 steps, every field with unit, typical value hint and "Weiß ich nicht → typischen Wert
    nehmen"). Energy manager: site (name, state, city) → tariff (spot share, grid fee, levies, Leistungspreis, current
    annual peak, optional Hochlastzeitfenster) → flexible assets (type picker with presets; power, buffer size/limits,
    usual run hours, min run/off) → optional battery/PV. CHP: plant (kWel, min load, η_el, η_th, start cost, min run/off,
@@ -101,31 +101,31 @@ The old classifier predicts 1 h ahead, which adds nothing for published hours. N
    (gas price from bill (Hs), CO2 scheme + price, KWKG surcharge ct/kWh + hours used this year, feed-in or self use,
    marketer fee) → optional e-boiler. Shows a live "plausibility" note if inputs conflict (e.g. boiler + CHP < peak heat).
 3. **Morgen / Tomorrow** (main):
-   - Answer card: big sentence, e.g. "Morgen: Mühle 1 von 09:00–17:00 laufen lassen. Spart 540 € gegenüber Ihrem
-     üblichen Fahrplan." / CHP: "Fahrplan für morgen: 06:00–09:30 und 16:00–21:00. +410 € gegenüber wärmegeführt."
-     Green check chips for guarantees ("Keine neue Lastspitze", "Silo bleibt 20–90 %", "Wärme gedeckt").
+   - Answer card: big sentence, e.g. "Morgen: Mühle 1 von 09:00 to 17:00 laufen lassen. Spart 540 € gegenüber Ihrem
+     üblichen Fahrplan." / CHP: "Fahrplan für morgen: 06:00 to 09:30 und 16:00 to 21:00. +410 € gegenüber wärmegeführt."
+     Green check chips for guarantees ("Keine neue Lastspitze", "Silo bleibt 20 to 90 %", "Wärme gedeckt").
      Data line: "Preise veröffentlicht 12:47 · Gas 45 €/MWh (Ihr Vertrag)". CHP: Fahrplan deadline countdown
      (configurable time, default 09:30 for D+1) and CSV export button.
    - Timeline (ECharts, one shared x-axis): 15-min price bars (negative red, cheap green tint, forecast hatched/lighter
-     with P10–P90 band); below it, per asset a lane with plan blocks (solid) vs usual schedule (outline); below that the
+     with P10 to P90 band); below it, per asset a lane with plan blocks (solid) vs usual schedule (outline); below that the
      buffer / heat-store level line with min/max band; consumer: grid import plan vs usual with the peak-cap line.
    - Money card: table "Üblich / Plan / Differenz" per component in plain words (Strom (Börse), Netzentgelt, Leistungspreis,
      Gas BHKW, Gas Kessel, CO₂, Stromerlös, KWK-Zuschlag, Startkosten), each row expandable to show the formula with numbers.
    - Blocks list: each run block → click to see why (per-step reason + € per block).
    - CHP: KWK-hours tracker ("2.410 von 3.300 h genutzt · Prognose Jahresende 3.150 h · Stunden werden nicht knapp").
-4. **Woche / Week** — 7-day outlook from the forecast: per day a tile (min/max P50, "Sonntag: wahrscheinlich negative
-   Preise 11–15 Uhr"), the band chart, and "what this means for you" (e.g. plan maintenance/charging).
-5. **Ersparnis / Savings** — backtest of the user's site (or sample) over the last 12 months: monthly bars, total,
+4. **Woche / Week**, 7-day outlook from the forecast: per day a tile (min/max P50, "Sonntag: wahrscheinlich negative
+   Preise 11 to 15 Uhr"), the band chart, and "what this means for you" (e.g. plan maintenance/charging).
+5. **Ersparnis / Savings**, backtest of the user's site (or sample) over the last 12 months: monthly bars, total,
    worst month, days worse than usual; energy manager: upload own 15-min load CSV. Always labelled "Rückrechnung".
-6. **Vertrauen / Trust** — data freshness, forecast accuracy (predicted vs observed), backtest track record, how the
+6. **Vertrauen / Trust**, data freshness, forecast accuracy (predicted vs observed), backtest track record, how the
    plan is computed (one paragraph + the optimisation constraints in plain words), assumptions with dates, licence notes.
 
 ### Design rules
 One answer card at the top; € always labelled vs. what ("gegenüber üblich"); published vs forecast hours look different;
-every number can be expanded to its calculation; no jargon on main screens (no Kelly, PR-AUC, MILP, Risk Score — those
+every number can be expanded to its calculation; no jargon on main screens (no Kelly, PR-AUC, MILP, Risk Score, those
 live on Trust); settings live in the role's own setup; responsive down to 400 px; calm professional palette
 (dark slate text, one accent, green = good, red = negative price / limit); accessible contrast; loading and error states
-in plain language ("Preise für morgen werden gegen 12:45 veröffentlicht – bis dahin zeigen wir die Prognose").
+in plain language ("Preise für morgen werden gegen 12:45 veröffentlicht, bis dahin zeigen wir die Prognose").
 
 ### Tests
 - `tests/api/` FastAPI TestClient with mocked data layer: every endpoint, error shapes.
@@ -133,7 +133,7 @@ in plain language ("Preise für morgen werden gegen 12:45 veröffentlicht – bi
   rendering from a fixture plan JSON.
 - End-to-end smoke: start uvicorn, request `/` and `/api/plan` for each sample, assert 200 and non-empty answer.
 
-## E. Phase 5 — polish
+## E. Phase 5, polish
 - 13:00 alert: `alerts/daily.py` builds tomorrow's plan for saved sites and sends an email if SMTP env vars are set
   (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `ALERT_TO`); otherwise writes the email HTML to `reports/alerts/`. Document a
   Windows Task Scheduler / cron line.

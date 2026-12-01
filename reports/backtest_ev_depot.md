@@ -1,6 +1,6 @@
 # Rückrechnung: Sample EV depot (30 delivery vans) (`ev_depot`)
 
-Zeitraum: 2025-01-01 – 2026-11-26 · Tage: 695 gerechnet von 695
+Zeitraum: 2025-01-01 to 2026-11-26 · Tage: 695 gerechnet von 695
 
 **Mit dem Plan hätten Sie 80.459 € gegenüber Ihrem üblichen Betrieb gespart (116 € pro Tag).**
 
@@ -76,7 +76,7 @@ Jahrespreis auf die Jahresspitze, anteilig für die gerechneten Tage des Jahres.
 ## Hinweise
 
 - Rückrechnung mit den veröffentlichten Börsenpreisen und voller Kenntnis der Preise des jeweiligen Tages. Im echten Betrieb liegen genau diese Preise am Vortag ab ca. 12:45 Uhr vor; für die am Vortag veröffentlichten Stunden ist das Ergebnis daher erreichbar.
-- Jeder Tag wird für sich geplant (00:00–24:00) und muss mindestens so voll enden wie der übliche Betrieb an diesem Tag; Verschiebungen über Mitternacht hinaus werden nicht genutzt.
+- Jeder Tag wird für sich geplant (00:00 to 24:00) und muss mindestens so voll enden wie der übliche Betrieb an diesem Tag; Verschiebungen über Mitternacht hinaus werden nicht genutzt.
 - Über Mitternacht werden Füllstände, Batterieladung, Speicherstand, BHKW an/aus und genutzte KWK-Stunden übernommen. Nicht übernommen wird, wie lange eine Anlage schon läuft oder steht (Mindestlauf-/Stillstandszeit gilt um Mitternacht als erfüllt); verschiebbare Verbraucher beginnen jeden Tag ausgeschaltet.
 - Leistungspreis: Die Jahreshöchstlast beginnt am ersten Tag und an jedem 1. Januar bei 0 kW und wird für Plan und üblichen Betrieb getrennt fortgeschrieben. Berechnet wird je Kalenderjahr einmal der Jahrespreis auf die erreichte Spitze, bei angebrochenen Jahren anteilig für die gerechneten Tage; er ist getrennt von den Tageskosten ausgewiesen. Tage, an denen der Plan höhere Tageskosten hat, sind meist Tage, an denen er die Jahresspitze niedrig hält; diese Ersparnis steckt im Leistungspreis.
 

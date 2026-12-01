@@ -15,6 +15,7 @@ import { MOCK_PLAN_SAMPLE, isMockMode } from "../lib/mode";
 import { dayHasForecast, planDays } from "../lib/plan";
 import { useApi } from "../lib/useApi";
 import { useSetupStore, type SavedSetup } from "../state/setup";
+import { userSetKeys } from "../lib/setup/userSet";
 
 /** In demo mode the plan is always the sample's, so formulas use the sample site too. */
 function useDisplaySite(role: Role, setup: SavedSetup | null): Site | null {
@@ -85,7 +86,7 @@ export function Tomorrow({ role }: { role: Role }) {
   const key = setup ? `${role}|${setup.savedAt}` : null;
   const { data, error, loading, reload } = useApi(key, (signal) =>
     setup
-      ? api.plan({ site: setup.site, day: "next", use_forecast: true, city: setup.city }, { signal })
+      ? api.plan({ site: setup.site, day: "next", use_forecast: true, city: setup.city, user_set: userSetKeys(setup) }, { signal })
       : Promise.reject(new Error("no setup")),
   );
   if (!setup) return <NoSetup role={role} />;

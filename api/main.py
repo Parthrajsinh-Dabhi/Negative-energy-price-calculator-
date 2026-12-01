@@ -305,6 +305,11 @@ async def load_upload(file: UploadFile = File(...), site: str = Form(...), start
     today = clock.today()
     default_end = min(last_end.date(), today)
     d0, d1 = jobs.parse_period(start or first_day.isoformat(), end or default_end.isoformat(), today=today)
+    # only the days the file covers: the UI asks for the last 12 months, a file may hold three
+    last_day = last_end.date() if last_end == last_end.normalize() else last_end.date() + dt.timedelta(days=1)
+    c0, c1 = max(d0, first_day), min(d1, last_day)
+    if c1 > c0:
+        d0, d1 = c0, c1
     job = jobs.start(site_obj, d0, d1, base_load_kw=kw)
     s = profile.summary
     unit = str(s.get("input_unit", "kW"))

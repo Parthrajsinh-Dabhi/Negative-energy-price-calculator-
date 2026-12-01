@@ -1,4 +1,4 @@
-# Backtest summary (Rückrechnung) — five sample sites, 2025-01-01 to 2026-11-26
+# Backtest summary (Rückrechnung), five sample sites, 2025-01-01 to 2026-11-26
 
 Every local day was planned on that day's published day-ahead prices (Energy-Charts, DE-LU; hourly prices
 before 1 Oct 2025 apply to their four quarter-hours, 15-minute prices from then on) and compared with the
@@ -9,7 +9,7 @@ temperature for Nürnberg (Open-Meteo). Produced with
 no skipped days, no fallback days, no relaxed targets, no clipped levels, no typical-weather days.
 
 **Kurzfassung:** Mit dem Plan wären an allen fünf Beispielstandorten in jedem einzelnen Monat Kosten gespart
-worden – zusammen rund 766.000 € in knapp zwei Jahren. Einzelne Tage waren teurer als üblich; das sind Tage,
+worden, zusammen rund 766.000 € in knapp zwei Jahren. Einzelne Tage waren teurer als üblich; das sind Tage,
 an denen der Plan bewusst die Jahreshöchstlast niedrig hält oder KWK-Zuschlagsstunden für später aufspart.
 Die Zahlen gelten für Beispielanlagen und mit Kenntnis der veröffentlichten Tagespreise (siehe Hinweise).
 
@@ -38,7 +38,7 @@ Die Zahlen gelten für Beispielanlagen und mit Kenntnis der veröffentlichten Ta
 ## What the plan does, site by site
 
 **Cement plant (raw mill + silo).** The 2 MW raw mill grinds the same 1,500 t a day, but in the cheapest hours
-instead of fixed 06:00–21:00, using the silo as the buffer. That saves about 370 € a day on the 70 % of power
+instead of fixed 06:00 to 21:00, using the silo as the buffer. That saves about 370 € a day on the 70 % of power
 bought at spot prices; 32,160 € of extra start wear is already deducted. The percentage is small (1.6 %) because
 the kiln and the rest of the plant (8.4 MW) cannot move, and the peak stays where it was.
 
@@ -79,7 +79,7 @@ it markets (topagrar). Our figures for the 1 MW district-heating CHP:
 | Extra power revenue only, per kWh of usual volume | 0.60 ct | 1.45 ct | 0.99 ct |
 | Day-ahead baseload average for comparison | 89.3 €/MWh | 123.8 €/MWh | |
 
-Our result is about 2.5–3 times e2m's average. We think that is plausible as an upper bound, but it is not the
+Our result is about 2.5 to 3 times e2m's average. We think that is plausible as an upper bound, but it is not the
 same thing, for these reasons:
 
 1. **Perfect knowledge of the day's prices.** The backtest plans each day knowing the published prices. A CHP's
@@ -121,7 +121,7 @@ power on site and from the e-boiler, not from selling power at better times.
   ([field_test_2026-12-01.md](field_test_2026-12-01.md)). The stored runs were not recomputed.
 - **"Usual operation" is a simple rule** (fixed hours, thermostat, heat-led CHP). A site that already reacts to
   prices will save less.
-- Each day is planned on its own (00:00–24:00) and must end at least as full as the usual operation that day.
+- Each day is planned on its own (00:00 to 24:00) and must end at least as full as the usual operation that day.
   How long a unit has already run or stood still is not carried over midnight.
 - KWKG hours and the annual peak start at zero on 1 January 2025 and on 1 January 2026.
 - Temperature for the last days of the period comes from the Open-Meteo forecast where the archive did not yet

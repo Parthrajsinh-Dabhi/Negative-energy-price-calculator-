@@ -1,6 +1,6 @@
 # Rückrechnung: Sample CHP 1 MWel (district heating) (`chp_1mw`)
 
-Zeitraum: 2025-01-01 – 2026-11-26 · Tage: 695 gerechnet von 695
+Zeitraum: 2025-01-01 to 2026-11-26 · Tage: 695 gerechnet von 695
 
 **Mit dem Plan hätten Sie 175.697 € gegenüber Ihrem üblichen Betrieb gespart (253 € pro Tag).**
 
@@ -73,7 +73,7 @@ Zeitraum: 2025-01-01 – 2026-11-26 · Tage: 695 gerechnet von 695
 ## Hinweise
 
 - Rückrechnung mit den veröffentlichten Börsenpreisen und voller Kenntnis der Preise des jeweiligen Tages. Der BHKW-Strom wird aber in genau dieser Auktion verkauft: Der Fahrplan bzw. die Gebote müssen vor 12:00 Uhr am Vortag stehen, also mit einer Preisprognose. Das Ergebnis ist daher eine Obergrenze; im echten Betrieb bleibt ein Teil davon liegen (Prognosefehler, Ausgleich im Intraday-Handel).
-- Jeder Tag wird für sich geplant (00:00–24:00) und muss mindestens so voll enden wie der übliche Betrieb an diesem Tag; Verschiebungen über Mitternacht hinaus werden nicht genutzt.
+- Jeder Tag wird für sich geplant (00:00 to 24:00) und muss mindestens so voll enden wie der übliche Betrieb an diesem Tag; Verschiebungen über Mitternacht hinaus werden nicht genutzt.
 - Über Mitternacht werden Füllstände, Batterieladung, Speicherstand, BHKW an/aus und genutzte KWK-Stunden übernommen. Nicht übernommen wird, wie lange eine Anlage schon läuft oder steht (Mindestlauf-/Stillstandszeit gilt um Mitternacht als erfüllt); verschiebbare Verbraucher beginnen jeden Tag ausgeschaltet.
 
 ## Datenquellen

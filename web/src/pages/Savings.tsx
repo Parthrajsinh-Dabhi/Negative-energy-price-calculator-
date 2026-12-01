@@ -188,7 +188,7 @@ export function SavingsResult({ result, role }: { result: BacktestResult; role: 
           </div>
         </details>
         <p className="mt-3 text-xs text-ink-muted">
-          {t.savings.lastRun(f.dateTime(result.generated_at))}, {result.prices_source}
+          {t.savings.lastRun(f.dateTime(result.generated_at))}, {t.trust.freshnessSource.prices}
         </p>
       </Card>
 

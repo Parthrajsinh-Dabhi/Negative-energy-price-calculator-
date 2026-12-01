@@ -53,7 +53,7 @@ export function Week({ role }: { role: Role }) {
             <CardTitle hint={t.week.chartHint}>{t.week.chartTitle}</CardTitle>
             <EChart option={buildWeekOption(data, t, f, lang)} height={300} label={t.week.chartTitle} />
             <p className="mt-2 text-xs text-ink-muted">
-              {t.week.generated(f.dateTime(data.generated_at))}, {data.source}
+              {t.week.generated(f.dateTime(data.generated_at))}, {t.trust.freshnessSource.forecast}
             </p>
           </Card>
           <Card>

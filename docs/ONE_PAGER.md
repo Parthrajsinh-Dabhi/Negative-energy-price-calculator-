@@ -1,4 +1,4 @@
-# Morgen günstiger fahren – Strom verbrauchen und BHKW fahren nach Börsenpreis
+# Morgen günstiger fahren: Strom verbrauchen und BHKW fahren nach Börsenpreis
 
 **Für Energiemanager in Industrie und Gewerbe und für Betreiber von BHKW mit Wärmespeicher.**
 
@@ -58,7 +58,7 @@ weniger zu erwarten. Wer heute schon nach Preis fährt, spart ebenfalls weniger.
 3. **Übernehmen:** Exportieren Sie den Fahrplan als CSV für die Leitwarte oder den Vermarkter. Für BHKW zeigt die
    Seite die Abgabefrist an.
 4. **Vorausschauen:** Die Seite „Woche“ zeigt die Preisprognose für 7 Tage, zum Beispiel: „Sonntag:
-   wahrscheinlich negative Preise 11–15 Uhr“. So planen Sie Wartung oder Laden.
+   wahrscheinlich negative Preise 11 bis 15 Uhr“. So planen Sie Wartung oder Laden.
 
 ## Woher die Daten kommen
 

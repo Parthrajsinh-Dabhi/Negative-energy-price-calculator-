@@ -19,12 +19,12 @@ Choose one of the two modes.
 
 | time | click | say |
 |---|---|---|
-| 0:00–0:15 | Start page | "Jeden Mittag um 12:45 stehen die Strompreise für morgen fest. Das Tool sagt einem Energiemanager oder BHKW-Betreiber in einem Satz, was morgen laufen soll und was es bringt. Zwei Rollen, getrennt ab dem ersten Klick." |
-| 0:15–0:45 | "Oder mit einem Beispiel starten" → **Zementmühle** → Morgen | Read the answer card out loud. "Ein Satz: welche Anlage, wann, und wie viel das gegenüber dem üblichen Fahrplan spart. Darunter die grünen Haken: keine neue Lastspitze, Silo bleibt in den Grenzen, gleiche Menge wie üblich. Das prüft das Programm, bevor es etwas empfiehlt." |
-| 0:45–1:05 | Scroll to the timeline; hover over a cheap bar and a run block | "Oben der Preis je Viertelstunde, darunter ausgefüllt der Plan und gestrichelt der übliche Betrieb. Hell oder schraffiert ist Prognose, kräftig ist veröffentlicht." |
-| 1:05–1:20 | "Was es kostet" → expand one row (Strom (Börse)) | "Jeder Betrag lässt sich aufklappen und mit dem Taschenrechner nachrechnen. Im Testbericht für den 28.11. haben wir genau das für alle Beispielanlagen gemacht." |
-| 1:20–1:45 | "Rolle wechseln" → **BHKW 1 MW** → Fahrplan morgen | "Gleiche Frage für ein BHKW: Fahrplan, Ergebnis gegenüber wärmegeführt, Wärme gedeckt, Speicher in Grenzen. Unten der KWK-Zuschlag: wie viele Stunden schon genutzt sind und ob sie bis Jahresende reichen. Oben die Abgabefrist beim Vermarkter und der CSV-Export." |
-| 1:45–2:00 | **Ersparnis**, then **Vertrauen** | "Rückrechnung: derselbe Plan für jeden Tag seit Januar 2025 mit den echten Preisen, als Monatsbalken. Unter Vertrauen: woher die Daten kommen, wie gut die Prognose ist, und womit gerechnet wurde. Da steht auch, wo die Zahlen zu optimistisch sind." |
+| 0:00 to 0:15 | Start page | "Jeden Mittag um 12:45 stehen die Strompreise für morgen fest. Das Tool sagt einem Energiemanager oder BHKW-Betreiber in einem Satz, was morgen laufen soll und was es bringt. Zwei Rollen, getrennt ab dem ersten Klick." |
+| 0:15 to 0:45 | "Oder mit einem Beispiel starten" → **Zementmühle** → Morgen | Read the answer card out loud. "Ein Satz: welche Anlage, wann, und wie viel das gegenüber dem üblichen Fahrplan spart. Darunter die grünen Haken: keine neue Lastspitze, Silo bleibt in den Grenzen, gleiche Menge wie üblich. Das prüft das Programm, bevor es etwas empfiehlt." |
+| 0:45 to 1:05 | Scroll to the timeline; hover over a cheap bar and a run block | "Oben der Preis je Viertelstunde, darunter ausgefüllt der Plan und gestrichelt der übliche Betrieb. Hell oder schraffiert ist Prognose, kräftig ist veröffentlicht." |
+| 1:05 to 1:20 | "Was es kostet" → expand one row (Strom (Börse)) | "Jeder Betrag lässt sich aufklappen und mit dem Taschenrechner nachrechnen. Im Testbericht für den 28.11. haben wir genau das für alle Beispielanlagen gemacht." |
+| 1:20 to 1:45 | "Rolle wechseln" → **BHKW 1 MW** → Fahrplan morgen | "Gleiche Frage für ein BHKW: Fahrplan, Ergebnis gegenüber wärmegeführt, Wärme gedeckt, Speicher in Grenzen. Unten der KWK-Zuschlag: wie viele Stunden schon genutzt sind und ob sie bis Jahresende reichen. Oben die Abgabefrist beim Vermarkter und der CSV-Export." |
+| 1:45 to 2:00 | **Ersparnis**, then **Vertrauen** | "Rückrechnung: derselbe Plan für jeden Tag seit Januar 2025 mit den echten Preisen, als Monatsbalken. Unter Vertrauen: woher die Daten kommen, wie gut die Prognose ist, und womit gerechnet wurde. Da steht auch, wo die Zahlen zu optimistisch sind." |
 
 ## If someone asks
 

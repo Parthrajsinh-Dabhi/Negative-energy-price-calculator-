@@ -1,24 +1,77 @@
-# Negative Price Engine: tomorrow's plan for German day-ahead prices
+# Strompreis-Planer: tomorrow's plan for German day-ahead prices
 
-A planning tool for two kinds of users in Germany:
+Every day around 12:45 the prices for tomorrow's 96 quarter-hours are fixed. This tool turns them into a plan for
+your plant, and shows in one sentence what to run, what it saves against your usual operation, and why.
 
-- **Energy managers** with flexible loads (a cement mill with a silo, a cold store, an EV depot, pumps, tanks).
-  The tool moves these loads into the cheapest quarter-hours of tomorrow's day-ahead auction **without creating a
-  new annual peak** (Leistungspreis), keeping every buffer within its limits and delivering the same output as the
-  usual schedule.
-- **CHP (BHKW) operators** with a gas engine, a gas boiler, a heat store and optionally an e-boiler. The tool
-  schedules them against power prices, gas, CO₂ and the KWKG surcharge (including the yearly cap of subsidised
-  hours), so heat is always covered and the store stays in its limits.
+It is built for two kinds of users in Germany:
 
-The main screen answers three questions in one sentence: **what to run tomorrow, what it is worth compared with
-the usual operation, and why**. For example:
+- **Energy managers** with loads that can wait a few hours: mills with silos, cold stores, pumps with tanks,
+  electric vehicle fleets, batteries.
+- **CHP (BHKW) operators** with a gas engine, a peak boiler, a heat store and optionally an electric boiler.
 
-> Morgen: Rohmühle 1 von 05:00 bis 15:30 und 19:30 bis 24:00 laufen lassen. Spart 144 € gegenüber Ihrem üblichen Fahrplan.
+![Plan for tomorrow, energy manager](docs/screenshots/04_energiemanager_morgen.png)
 
-(That sentence and its numbers come from the end-to-end check on real prices for 28 Nov 2026,
-[reports/e2e_2026-11-28.md](reports/e2e_2026-11-28.md).)
+## What it does
 
-The interface is German by default with an English toggle.
+**For energy managers**
+- Moves flexible loads into the cheapest quarter-hours of the day-ahead auction, including negative prices.
+- Never sets a new annual peak unless it pays, so no surprise Leistungspreis. Hochlastzeitfenster (atypical grid
+  use) can be kept as well.
+- Keeps every silo, tank, cold store and vehicle battery between its minimum and maximum and delivers the same
+  output as your usual schedule.
+- Upload your 15-minute Lastgang (the CSV from your grid or metering operator's portal) and see what the plan
+  would have saved over the past months.
+
+**For CHP operators**
+- Schedules CHP, boiler, heat store and e-boiler against the power price, your gas price from the bill (Hs),
+  CO₂ (BEHG or EU ETS) and the KWK surcharge.
+- Follows the KWKG: no surcharge at zero or negative prices (§ 7(5)), and the yearly cap of subsidised hours
+  (§ 8(4), 3,300 h in 2026) is spent on the hours where it is worth most.
+- Heat is covered in every quarter-hour, and the store ends the day as full as with heat-led operation.
+- Shows the direct marketer's deadline and exports the schedule as CSV. Self-consumption with one meter is supported.
+- Says "keep your usual schedule" when there is nothing to gain, instead of inventing a saving.
+
+**For both**
+- One answer card: the action, the saving in euros and green checks such as "Keine neue Lastspitze" or
+  "Wärme jederzeit gedeckt".
+- "warum?" on every run block opens the reason and the price for each quarter-hour. Every euro in the cost
+  table opens its formula.
+- A 7-day price forecast with a range and the chance of negative prices, for planning maintenance or charging.
+- A trust page with data freshness, sources, every assumption with its date, and the back-calculation results.
+- A daily 13:00 e-mail with tomorrow's plan.
+- German with an English toggle, works on a phone, no login, no API key (prices from Energy-Charts / SMARD,
+  weather from Open-Meteo).
+
+## Screenshots with real data
+
+All screens below show real day-ahead prices. The two sites are built from public data:
+
+- **Metalworking company with 8 e-vans:** the measured 15-minute load of a German company (KIT, Zenodo 3899018,
+  CC BY 4.0). The vans and the grid fees are assumptions.
+- **Hospital with a 400 kW CHP:** MWM TCG 3016 V08 data sheet values (43.1 % el, 43.6 % th) and the KWKG § 7
+  band rate (5.28 ct/kWh).
+
+| | |
+|---|---|
+| ![Setup, flexible load](docs/screenshots/03_setup_e_transporter.png) **Setup.** Only a few fields are required, everything else has a typical value. | ![Savings with the real load profile](docs/screenshots/05a_energiemanager_ersparnis_oben.png) **Ersparnis.** The company's real meter file for Sep to Nov 2026: 3,833 € saved, not one day worse than usual. |
+| ![CHP plan on 8 April 2026](docs/screenshots/09_bhkw_fahrplan.png) **CHP, Wed 8 April 2026** (replayed with that day's published prices, gas 50 €/MWh): run until 10:30, stop for the negative midday prices, run again from 17:15. 879 € better than heat-led operation. | ![CHP plan on 2 Dec 2026](docs/screenshots/10_bhkw_fahrplan.png) **CHP, 2 Dec 2026**, gas 103 €/MWh: prices of 169 to 324 €/MWh, so heat-led is already right and the tool says so. |
+| ![7-day forecast](docs/screenshots/06_woche_prognose.png) **Woche.** Price forecast with a range for the next 7 days. | ![Phone](docs/screenshots/12_handy_bhkw.png) **On the phone.** |
+
+More screens (full pages, setup steps, the English view) are in [docs/screenshots](docs/screenshots).
+
+## How accurate is it?
+
+The field test of 1 Dec 2026 ([reports/field_test_2026-12-01.md](reports/field_test_2026-12-01.md)) checked the app
+against calculations that share no code with it:
+
+- The energy manager's plan cost exactly what a separately written LP finds: **93.78 € vs 93.78 €**, and on the
+  most negative day of 2026 **17.64 € vs 17.64 €**.
+- For the CHP, all **96 of 96** quarter-hour on/off decisions match a hand-computed margin, and every euro
+  component matches to the cent.
+- An independent checker verifies every plan against all limits before it is shown. No test plan has failed it.
+
+What the numbers depend on: your own inputs (tariff, gas price, buffer sizes). The tool shows every value it
+used, marked "Ihre Eingabe" or "typischer Wert".
 
 ## Quick start
 
@@ -82,7 +135,7 @@ no site files were found.
 mixed-integer optimisation (PuLP + HiGHS). Constraints: buffer and heat-store limits, minimum on/off times, maximum
 starts, the annual peak, optional high-load time windows (Hochlastzeitfenster), the KWKG hour cap and heat demand.
 `core/planner.py` turns the result into the answer: run blocks with a reason, guarantee checks ("Keine neue
-Lastspitze", "Silo bleibt 150–1.400 t", "Wärme gedeckt"), every assumption with its source and date, and a
+Lastspitze", "Silo bleibt zwischen 150 und 1.400 t", "Wärme gedeckt"), every assumption with its source and date, and a
 headline in German and English. If the optimised plan does not save at least 0.50 €, the usual schedule is
 kept and the headline says so.
 
@@ -99,7 +152,7 @@ the buffers and the heat store at least as full as the usual operation does.
 | Temperature (archive and forecast) | Open-Meteo | CC BY 4.0, Open-Meteo.com (ERA5 / ECMWF, DWD ICON and others) |
 | Gas (TTF), CO₂ (EUA, nEHS) | dated reference values in `data/commodities.py`, shown with source and date | to be replaced by the user's contract prices |
 
-Energy-Charts rate-limits bursts (about one request every 7–10 s), so the code never fetches in parallel.
+Energy-Charts rate-limits bursts (about one request every 7 to 10 s), so the code never fetches in parallel.
 
 **Week-ahead forecast (`forecast/`).** Before tomorrow's prices are published, and for the "Woche" screen, an
 XGBoost multi-quantile model (P10/P50/P90) forecasts hourly prices up to 7 days ahead. It uses archived weather
@@ -116,7 +169,7 @@ the heat store, KWKG hours and the annual peak are carried from day to day. Ener
 
 All numbers below are copied from the reports in `reports/`. Read the conditions before quoting any of them.
 
-**Backtest, five sample sites, 1 Jan 2025 – 26 Nov 2026 (695 days)** ([reports/backtest_summary.md](reports/backtest_summary.md)).
+**Backtest, five sample sites, 1 Jan 2025 to 26 Nov 2026 (695 days)** ([reports/backtest_summary.md](reports/backtest_summary.md)).
 These are reference plants from `core/samples.py`, not real customers. Each day is planned with full knowledge of
 its published prices.
 
@@ -128,7 +181,7 @@ its published prices.
 | CHP 1 MWel, district heating | 175,697 € | n/a (net usual cost ≈ 0; 10.8 % of gross costs) | 0 |
 | CHP 1 MWel + 1 MW e-boiler | 174,479 € | 9.5 % | 0 |
 
-For the 1 MW CHP that is 1.97 ct per kWh of CHP electricity. This is about 2.5–3 times the ~0.7 ct per flexible kWh
+For the 1 MW CHP that is 1.97 ct per kWh of CHP electricity. This is about 2.5 to 3 times the ~0.7 ct per flexible kWh
 that the marketer e2m reports. The summary explains why this is an upper bound: perfect price knowledge, a
 heat-led comparison point with no price signal, and gas that is simply not burned. In real operation with
 forecasts, expect clearly less.
@@ -144,21 +197,21 @@ The app's plans cost exactly what an independent LP finds (93.78 € = 93.78 €
 euro component matches a hand calculation. The e-van site saves 3,825 € in Sep to Nov 2026. The CHP gains
 little in winter (710 € in November at 103 €/MWh gas), because it already runs almost all the time.
 
-**Week-ahead price forecast** ([reports/forecast_eval.md](reports/forecast_eval.md)). Test period 1 Jun – 26 Nov
+**Week-ahead price forecast** ([reports/forecast_eval.md](reports/forecast_eval.md)). Test period 1 Jun to 26 Nov
 2026 (179 days), scored once:
 
-| lead | MAE P50 (€/MWh) | better naive baseline (€/MWh) | P10–P90 coverage (target 80 %) |
+| lead | MAE P50 (€/MWh) | better naive baseline (€/MWh) | P10 to P90 coverage (target 80 %) |
 |---|---:|---:|---:|
 | D+1 | 25.9 | 37.5 (last published day) | 71 % |
-| D+2–3 | 34.0 | 52.1 | 69 % |
-| D+4–7 | 40.3 | 53.4 | 71 % |
+| D+2 to 3 | 34.0 | 52.1 | 69 % |
+| D+4 to 7 | 40.3 | 53.4 | 71 % |
 
-Negative hours: average precision 0.85 (D+1) / 0.80 (D+2–3) / 0.68 (D+4–7), compared with 0.22 for the "negative
+Negative hours: average precision 0.85 (D+1) / 0.80 (D+2 to 3) / 0.68 (D+4 to 7), compared with 0.22 for the "negative
 last week" indicator. The band is too narrow, mainly in autumn 2026 (coverage 48 % in October).
 
 **Legacy negative-price classifier** ([reports/model_eval.md](reports/model_eval.md)). Next-hour
-"price < 0" with XGBoost and isotonic calibration. On 2,448 unseen live hours (17 Aug – 26 Nov 2026, 71 negative):
-average precision 0.915 vs 0.628 for persistence, with 12 of 15 starts of negative blocks caught. On the ENTSO-E window 17 Aug – 16 Sep:
+"price < 0" with XGBoost and isotonic calibration. On 2,448 unseen live hours (17 Aug to 26 Nov 2026, 71 negative):
+average precision 0.915 vs 0.628 for persistence, with 12 of 15 starts of negative blocks caught. On the ENTSO-E window 17 Aug to 16 Sep:
 0.968 vs 0.679. In 8 retrained monthly holdouts it has the higher AP in 7 of 8 months (mean 0.861 vs 0.649) but the
 higher F1 in only 2 of 8. Its target is one hour ahead and usually already published, so the new planner does
 not use it.
@@ -169,12 +222,12 @@ not use it.
   already reacts to prices will save less.
 - Backtests use sample sites and published prices. A CHP must bid before the auction, so its backtest is an
   upper bound.
-- Each day is planned on its own (00:00–24:00). Run and stop times are not carried across midnight.
+- Each day is planned on its own (00:00 to 24:00). Run and stop times are not carried across midnight.
 - The forecast band covers about 70 % of hours instead of 80 %. Its features include no load forecast,
   cross-border flows or outages, and quantiles are hourly, filled forward to 15 minutes.
 - Gas and CO₂ prices are dated reference values until the user enters their own contract prices.
 - The CHP + e-boiler model treats the e-boiler as separately metered. Spring days with net metering and low KWKG
-  shadow prices can take 8–15 s to solve.
+  shadow prices can take 8 to 15 s to solve.
 - This is a planning aid, not a trading or marketing system: check the plan before acting. CHP schedules still go
   to your marketer (Vermarkter) before their deadline.
 

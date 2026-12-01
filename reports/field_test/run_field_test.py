@@ -313,10 +313,31 @@ def step_live(site, label: str, extra: dict | None = None) -> dict:
     return res
 
 
+def write_portal_csv(lg30_2026: pd.Series) -> Path:
+    """LG 30, Sep to Nov 2026, as a meter portal export (Datum;Uhrzeit;Leistung kW, decimal comma, a/b at the
+    repeated October hour). Used for the upload screenshots (docs/screenshots/make_screenshots.py)."""
+    one = lg30_2026.loc["2026-09-01":"2026-11-30 23:45"]
+    vals = one.to_numpy().copy()
+    for i in range(len(vals)):
+        if np.isnan(vals[i]):  # the second pass of the repeated hour has no 2017 counterpart: repeat the first
+            vals[i] = vals[i - 4]
+    lines = ["Zählpunkt;DE0001234567890000000000000012345", "Messgröße;Wirkleistung Bezug", "",
+             "Datum;Uhrzeit;Leistung kW"]
+    for t, v in zip(one.index.tz_convert(TZ), vals):
+        mark = ""
+        if t.date() == dt.date(2026, 10, 25) and t.hour == 2:
+            mark = " a" if t.utcoffset() == dt.timedelta(hours=2) else " b"
+        lines.append(f"{t:%d.%m.%Y};{t:%H:%M}{mark};" + f"{v:.3f}".replace(".", ","))
+    f = CACHE / "Lastgang_Metallbetrieb_Sep-Nov_2026.csv"
+    f.write_text("\n".join(lines), encoding="cp1252")
+    return f
+
+
 def main() -> None:
     raw = kit_raw()
     lg30 = kit_company(raw)
     lg30_2026 = shift_to(lg30, 2017, dt.date(2026, 1, 4))
+    log("meter CSV", write_portal_csv(lg30_2026))
     em = persona_energy_manager(lg30)
     chp = persona_chp()
     OUT["personas"] = {"energy_manager": json.loads(em.model_dump_json()), "chp": json.loads(chp.model_dump_json())}
