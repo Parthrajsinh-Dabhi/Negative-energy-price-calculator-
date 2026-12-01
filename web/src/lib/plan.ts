@@ -55,10 +55,32 @@ export function blockRange(plan: PlanResponse, block: { start: string; end: stri
   return i0 < 0 ? [0, 0] : [i0, i1];
 }
 
-/** Sum of the plan's per-step euros (explain total_eur) inside a block. */
+/** Per-MWh energy charges of the whole site per step (spot, fixed share, grid fee, levies; no capacity charge). */
+const ENERGY_PARTS = ["energy_spot_eur", "energy_fixed_eur", "grid_energy_eur", "levies_eur"];
+
+/**
+ * Euros per step that belong to one asset. CHP: the site result per step (the block is the whole plant).
+ * Consumer: the site's per-MWh charges in that step times the asset's share of the grid import, so a 2 MW
+ * mill next to a 6 MW base load is charged for its own 2 MW only.
+ */
+export function assetStepEuros(plan: PlanResponse, assetId: string): number[] {
+  if (plan.role === "chp") return explainCol(plan, "total_eur");
+  const parts = ENERGY_PARTS.map((k) => explainCol(plan, k));
+  const p = col(plan.series.plan[`${assetId}__p_kw`]);
+  const grid = col(plan.series.plan.grid_import_kw);
+  return plan.explain.t.map((_, i) => {
+    const energy = parts.reduce((s, c) => s + (Number.isFinite(c[i] ?? Number.NaN) ? (c[i] as number) : 0), 0);
+    const g = grid[i] ?? Number.NaN;
+    const a = p[i] ?? Number.NaN;
+    if (!Number.isFinite(g) || !Number.isFinite(a) || g <= 1e-9) return 0;
+    return energy * Math.min(1, Math.max(0, a / g));
+  });
+}
+
+/** Euros of a block: the asset's own energy cost (consumer) or the plant result (CHP). */
 export function blockEuros(plan: PlanResponse, block: PlanBlock): number {
   const [i0, i1] = blockRange(plan, block);
-  return sum(explainCol(plan, "total_eur").slice(i0, i1));
+  return sum(assetStepEuros(plan, block.asset_id).slice(i0, i1));
 }
 
 /** Per-step reason labels of an asset (multi-asset sites carry `<id>__reason`). */

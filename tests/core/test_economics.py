@@ -244,6 +244,9 @@ def test_subsidy_is_real_surcharge_and_zero_without_subsidy():
 
 def test_subsidy_zero_at_non_positive_price_in_baseline_and_explain():
     site = sample_sites()["chp_1mw"]
+    # engine-mechanics scenario with the 2025 gas level (45 EUR/MWh Hs) and an 8 ct/kWh surcharge, under which
+    # the KWKG hours are scarce; the sample itself now carries the Nov 2026 values (103 EUR/MWh, 4.75 ct/kWh)
+    site.fuel.gas_price_eur_mwh, site.subsidy.surcharge_ct_kwh = 45.0, 8.0
     inp = prepare_inputs(site, sample_prices("spring"))
     base = baseline(site, inp)
     steps = explain_steps(site, inp, base)

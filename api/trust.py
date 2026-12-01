@@ -197,7 +197,12 @@ def track_record(labels: dict[str, dict]) -> list[dict]:
         out.append({"sample_id": site_id, "label_de": meta.get("label_de", r["site_name"]),
                     "label_en": meta.get("label_en", r["site_name"]), "role": r["role"],
                     "start": r["start"], "end": r["end"], "saving_eur": t["saving_eur"],
-                    "saving_pct": round(100.0 * t["saving_eur"] / base, 1) if base > 1e-9 else None,
+                    # a CHP's net cost can be close to zero, so a percentage of it means nothing: use ct/kWh el
+                    "saving_pct": (round(100.0 * t["saving_eur"] / base, 1)
+                                   if base > 1e-9 and r["role"] != "chp" else None),
+                    "saving_ct_kwh": (round(float(r.get("kpis", {}).get("saving_ct_per_kwh_el_plan")), 2)
+                                      if r["role"] == "chp" and r.get("kpis", {}).get("saving_ct_per_kwh_el_plan")
+                                      is not None else None),
                     "days": t["days"], "days_worse": t["days_worse"]})
     return out
 

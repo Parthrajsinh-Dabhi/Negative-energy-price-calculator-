@@ -1,5 +1,5 @@
 {
- "site_name": "Sample cold store (frozen food)",
+ "site_name": "Beispiel Tiefkühllager",
  "role": "consumer",
  "start": "2025-01-01",
  "end_exclusive": "2026-11-27",

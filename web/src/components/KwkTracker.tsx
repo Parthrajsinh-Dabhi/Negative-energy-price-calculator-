@@ -14,7 +14,7 @@ export function KwkTracker({ subsidy }: { subsidy: SubsidyStatus }) {
       <CardTitle>{t.tomorrow.kwkTitle}</CardTitle>
       <p className="text-lg text-ink">
         <span className="font-semibold tabular-nums">{t.kwk.used(f.num(subsidy.used_ytd), f.num(subsidy.cap_hours))}</span>
-        <span className="text-ink-muted"> · {t.kwk.projected(f.num(subsidy.projected_year_end))}</span>
+        <span className="text-ink-muted">. {t.kwk.projected(f.num(subsidy.projected_year_end))}</span>
       </p>
       <div
         className="relative mt-4 h-3 overflow-hidden rounded-full bg-paper-sunk"

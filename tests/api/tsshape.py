@@ -97,8 +97,8 @@ def _check(value, schema, path, errs):
 NUM_OR_NULL = ("num", None)
 SCALAR_PARAM = ("num", "str", "bool", None)
 
-ASSUMPTION = {"key": "str", "value": ("num", "str"), "unit": "str", "source": "str", "as_of": "str", "user_set": "bool"}
-REFERENCE_VALUE = {"value": ("num", "str"), "unit": "str", "as_of": "str", "source": "str"}
+ASSUMPTION = {"key": "str", "value": ("num", "str"), "unit": "str", "source": "str", "source_de?": "str", "as_of": "str", "user_set": "bool"}
+REFERENCE_VALUE = {"value": ("num", "str"), "unit": "str", "as_of": "str", "source": "str", "source_de?": "str"}
 ERROR_BODY = {"error": "str", "message_de": "str", "message_en": "str", "details?": "any"}
 
 PLAN_SOURCE = {"name": "str", "fetched_at": ("iso", None), "license": "str",
@@ -135,6 +135,7 @@ PLAN_RESPONSE = {
                           "projected_year_end": "num", "shadow_price_eur_mwh": "num", "note": "str"}}, None),
     "assumptions": [ASSUMPTION],
     "warnings": ["str"],
+    "warnings_de?": ["str"],
     "violations": ["str"],
     "solve_seconds": "num",
     "status": "str",
@@ -144,7 +145,8 @@ PLAN_RESPONSE = {
 SAMPLE_ENTRY = {"label_de": "str", "label_en": "str", "description_de": "str", "description_en": "str",
                 "role": "=consumer|chp", "site": {"role": "=consumer|chp", "name": "str", "...": True}}
 REFERENCES_RESPONSE = {"rules_as_of": "str", "commodities": {"*": REFERENCE_VALUE}, "kwkg_hours_cap": {"*": "num"},
-                       "defaults": {"*": REFERENCE_VALUE}, "sources": {"*": "str"}}
+                       "defaults": {"*": REFERENCE_VALUE}, "sources": {"*": "str"},
+                       "sources_de": {"*": "str"}}
 PRICES_RESPONSE = {"t": ["iso"], "price": [NUM_OR_NULL], "is_forecast": ["bool"], "source": "str", "license": "str",
                    "fetched_at": "iso", "from_cache": "bool", "published_until": "iso"}
 FORECAST_RESPONSE = {
@@ -178,7 +180,7 @@ LOAD_UPLOAD_RESPONSE = {
     "summary": {"rows": "num", "start": "iso", "end": "iso", "step_minutes": "num", "mean_kw": "num", "peak_kw": "num",
                 "energy_mwh": "num", "column_used": "str", "unit_detected": "=kW|kWh", "input_unit?": "str",
                 "peak_at?": "iso", "annual_mwh?": "num", "days_covered?": "num", "gap_steps?": "num",
-                "filled_steps?": "num", "gaps?": ["any"], "warnings?": ["str"], "backtest_start?": "date",
+                "filled_steps?": "num", "gaps?": ["any"], "warnings?": ["str"], "warnings_de?": ["str"], "backtest_start?": "date",
                 "backtest_end?": "date"},
     "backtest_id": "str",
 }
@@ -199,7 +201,7 @@ TRUST_RESPONSE = {
                    "status": "=ok|stale|missing"}],
     "calibration": (CALIBRATION, None),
     "backtests": [{"sample_id": "str", "label_de": "str", "label_en": "str", "role": "=consumer|chp", "start": "str",
-                   "end": "str", "saving_eur": "num", "saving_pct": ("num", None), "days": "num", "days_worse": "num"}],
+                   "end": "str", "saving_eur": "num", "saving_pct": ("num", None), "saving_ct_kwh?": ("num", None), "days": "num", "days_worse": "num"}],
     "method_notes": ["str"],
     "method_notes_de?": ["str"],
     "licenses?": [{"source": "str", "license": "str"}],

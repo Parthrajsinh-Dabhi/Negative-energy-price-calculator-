@@ -13,13 +13,14 @@ def test_reference_values():
     assert (ttf["value"], ttf["unit"], ttf["as_of"]) == (88.0, "EUR/MWh", "2026-11-18")
     assert (eua["value"], eua["unit"], eua["as_of"]) == (90.0, "EUR/t", "2026-11-13")
     assert (nehs["value"], nehs["unit"], nehs["as_of"]) == (65.0, "EUR/t", "2026")
-    assert nehs["source"] == "BEHG 2026 corridor 55–65 €, auctions cleared at 65 €"
+    assert nehs["source"] == "BEHG 2026 corridor 55 to 65 EUR/t, auctions cleared at 65 EUR/t"
+    assert nehs["source_de"] == "BEHG-Preiskorridor 2026 von 55 bis 65 €/t, Versteigerungen bei 65 €/t"
 
 
 def test_every_entry_has_a_source_and_plausible_value():
     for name, entry in commodities.REFERENCE.items():
-        assert set(entry) == {"value", "unit", "as_of", "source"}, name
-        assert len(entry["source"]) > 20, name
+        assert set(entry) == {"value", "unit", "as_of", "source", "source_de"}, name
+        assert len(entry["source"]) > 20 and len(entry["source_de"]) > 20, name
         assert 20 <= entry["value"] <= 150, name
 
 

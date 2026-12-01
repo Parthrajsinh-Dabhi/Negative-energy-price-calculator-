@@ -254,7 +254,7 @@ export function ConsumerWizard({ samples }: { samples: SamplesResponse | null })
         <div key={a.id} className="rounded-xl border border-paper-line bg-paper/60 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold uppercase tracking-wide text-accent">
-              {t.setup.assetN(i + 1)} · {t.setup.kinds[a.kind]}
+              {t.setup.assetN(i + 1)}: {t.setup.kinds[a.kind]}
             </p>
             <Button variant="ghost" onClick={() => setForm((f) => ({ ...f, assets: f.assets.filter((_, k) => k !== i) }))}>
               {t.common.remove}

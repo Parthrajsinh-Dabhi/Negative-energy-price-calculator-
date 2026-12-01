@@ -50,14 +50,14 @@ describe("Tomorrow answer card", () => {
 
   it("English toggle", () => {
     renderApp(<AnswerCard plan={planConsumer as unknown as PlanResponse} site={null} deadline={null} onExport={() => {}} />, { lang: "en" });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^Tomorrow: run Raw mill 1 \d{2}:\d{2}–\d{2}:\d{2}/);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^Tomorrow: run Raw mill 1 from \d{2}:\d{2} to \d{2}:\d{2}/);
   });
 
   it("keeps the usual schedule when no plan is better", () => {
     const base = planChp as unknown as PlanResponse;
     const kept: PlanResponse = { ...base, answer: { ...base.answer, kept_usual: true, saving_eur: 0, saving_range_eur: null, saving_note_de: "", saving_note_en: "" } };
     renderApp(<AnswerCard plan={kept} site={null} deadline={null} onExport={() => {}} />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Üblichen Fahrplan beibehalten – morgen gibt es keine bessere Option.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Üblichen Fahrplan beibehalten. Morgen gibt es keine bessere Option.");
     expect(screen.getByText(/wärmegeführte Betrieb ist schon richtig/)).toBeInTheDocument();
   });
 
@@ -71,7 +71,7 @@ describe("Savings (Rückrechnung)", () => {
   it("shows a sample's back-calculation: total, worst month, days worse, monthly bars", async () => {
     renderApp(<Savings role="consumer" />);
     expect(screen.getAllByText("Rückrechnung").length).toBeGreaterThan(0);
-    expect(await screen.findByText("Ersparnis in 12 Monaten")).toBeInTheDocument();
+    expect(await screen.findByText("Ersparnis im Zeitraum")).toBeInTheDocument();
     expect(screen.getByText("Schwächster Monat")).toBeInTheDocument();
     expect(screen.getByText("Tage teurer als üblich")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Ersparnis je Monat" })).toBeInTheDocument();
@@ -97,14 +97,14 @@ describe("Savings (Rückrechnung)", () => {
     renderApp(<Savings role="consumer" />);
     expect(screen.getByRole("radio", { name: "Ihre Anlage: Mein Werk" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("button", { name: "Rückrechnung starten" }));
-    expect(await screen.findByText("Ersparnis in 12 Monaten", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByText("Ersparnis im Zeitraum", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "CSV-Datei wählen" })).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem("npe.backtest.consumer") ?? "{}").savedAt).toBe(saved.savedAt);
   });
 
   it("CHP: compared with heat-led operation", async () => {
     renderApp(<Savings role="chp" />);
-    expect(await screen.findByText("Ersparnis in 12 Monaten")).toBeInTheDocument();
+    expect(await screen.findByText("Ersparnis im Zeitraum")).toBeInTheDocument();
     expect(screen.getAllByText(/gegenüber wärmegeführt/).length).toBeGreaterThan(0);
     expect(screen.queryByText("Mit eigenem Lastgang rechnen")).toBeNull();
   });
@@ -202,7 +202,10 @@ describe("Setup wizard", () => {
     fireEvent.change(screen.getByLabelText("Grundlast nachts und am Wochenende"), { target: { value: "1.200" } });
     fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
     expect(screen.getByText("Schritt 2 von 4")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Weiß ich nicht → typischen Wert 25 €\/MWh nehmen/ }));
+    // empty fields use the typical value; the reset link appears only after typing something else
+    expect(screen.queryByRole("button", { name: /Typischen Wert 25 €\/MWh nehmen/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Netzentgelt (Arbeitspreis)"), { target: { value: "31" } });
+    fireEvent.click(screen.getByRole("button", { name: /Typischen Wert 25 €\/MWh nehmen/ }));
     expect(screen.getByLabelText("Netzentgelt (Arbeitspreis)")).toHaveValue("25");
     expect(screen.getAllByText("typischer Wert").length).toBeGreaterThan(0);
   });

@@ -220,12 +220,12 @@ def _guarantee_lines(report, site) -> list[tuple[bool, str, str]]:
             en = "No new peak" if ok else f"New peak {_num(p.get('peak_kw', 0), lang='en')} kW"
         elif k == "buffer_within":
             de_n, en_n = names.get(p.get("asset_id"), (p.get("asset_name", ""), p.get("asset_name", "")))
-            rng = f"{_short(p.get('min', 0))}–{_short(p.get('max', 0))} {p.get('unit', '')}".strip()
+            rng = f"{_short(p.get('min', 0))} bis {_short(p.get('max', 0))} {p.get('unit', '')}".strip()
             noun_de, noun_en = BUFFER_NOUN.get(kinds.get(p.get("asset_id"), "other"), BUFFER_NOUN["other"])
             de = f"{de_n}: {noun_de} bleibt {rng}" if ok else f"{de_n}: {noun_de} verlässt {rng}"
             en = f"{en_n}: {noun_en} stays {rng}" if ok else f"{en_n}: {noun_en} leaves {rng}"
         elif k == "storage_within":
-            rng = f"{_num(p.get('min', 0))}–{_num(p.get('max', 0))} kWh"
+            rng = f"{_num(p.get('min', 0))} bis {_num(p.get('max', 0))} kWh"
             de = f"Wärmespeicher bleibt {rng}" if ok else f"Wärmespeicher verlässt {rng}"
             en = f"Heat store stays {rng}" if ok else f"Heat store leaves {rng}"
         elif k == "heat_covered":
@@ -270,9 +270,9 @@ def _data_line(source: dict, forecast: bool, saving_range) -> tuple[str, str]:
         lo, hi = saving_range
         rng_de = f" Ersparnis je nach Preis zwischen {_eur(lo)} und {_eur(hi)}."
         rng_en = f" Saving between {_eur(lo, 'en')} and {_eur(hi, 'en')} depending on prices."
-    de = ("Achtung: Die Preise für morgen sind noch nicht veröffentlicht – dieser Plan rechnet mit der Preisprognose."
+    de = ("Achtung: Die Preise für morgen sind noch nicht veröffentlicht. Dieser Plan rechnet mit der Preisprognose."
           + rng_de + f" {PUBLISH_HINT_DE}")
-    en = "Note: tomorrow's prices are not published yet — this plan uses the price forecast." + rng_en + \
+    en = "Note: tomorrow's prices are not published yet. This plan uses the price forecast." + rng_en + \
          f" {PUBLISH_HINT_EN}"
     return de, en
 
@@ -285,7 +285,7 @@ def render(cfg: SiteConfig, report, day: dt.date, source: dict, forecast: bool, 
     kept = bool(getattr(report, "kept_usual", False))
     tag = " (Prognose)" if forecast else ""
     money = "üblicher Fahrplan reicht" if kept else f"spart {_eur(saving)}"
-    subject = f"Plan für morgen, {_day_de(day)}: {cfg.label} – {money}{tag}"
+    subject = f"Plan für morgen, {_day_de(day)}: {cfg.label}, {money}{tag}"
     data_de, data_en = _data_line(source, forecast, getattr(cmp, "saving_range_eur", None))
     guarantees = _guarantee_lines(report, cfg.site)
     link = f"{app_url.rstrip('/')}/{ROLE_SLUG.get(report.role, 'energie')}/morgen"
@@ -297,7 +297,7 @@ def render(cfg: SiteConfig, report, day: dt.date, source: dict, forecast: bool, 
         "<tr>"
         f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0'>{e(str(b.get('asset_name_de') or b['asset_name']))}</td>"
         f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;white-space:nowrap'>"
-        f"{_time(b['start'], day)}–{_time(b['end'], day, end=True)}</td>"
+        f"{_time(b['start'], day)} bis {_time(b['end'], day, end=True)}</td>"
         f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right'>{_num(b['avg_price_eur_mwh'], 1)}</td>"
         f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0;text-align:right'>{_num(b['energy_kwh'])}</td>"
         f"<td style='padding:4px 8px;border-bottom:1px solid #e2e8f0'>{e(str(b.get('reason_de') or ''))}</td>"
@@ -345,9 +345,9 @@ is compared with your usual schedule; please check before acting.</p>
     lines += [data_de, data_en, "", "Das hält der Plan ein / guarantees:"]
     lines += [f"  [{'ok' if ok else '!!'}] {de} / {en}" for ok, de, en in guarantees]
     lines += ["", "Laufzeiten / run blocks:"]
-    lines += [f"  {b.get('asset_name_de') or b['asset_name']}: {_time(b['start'], day)}–{_time(b['end'], day, end=True)}"
+    lines += [f"  {b.get('asset_name_de') or b['asset_name']}: {_time(b['start'], day)} bis {_time(b['end'], day, end=True)}"
               f" · Ø {_num(b['avg_price_eur_mwh'], 1)} €/MWh · {_num(b['energy_kwh'])} kWh · {b.get('reason_de') or ''}"
-              for b in blocks] or ["  –"]
+              for b in blocks] or ["  keine"]
     if notes:
         lines += ["", "Hinweise / notes:"] + [f"  {n}" for n in notes]
     lines += ["", f"App: {link}"]
@@ -355,7 +355,7 @@ is compared with your usual schedule; please check before acting.</p>
 
 
 def render_failure(cfg_key: str, label: str, day: dt.date, message_de: str, message_en: str) -> tuple[str, str, str]:
-    subject = f"Plan für morgen, {_day_de(day)}: {label} – konnte nicht erstellt werden"
+    subject = f"Plan für morgen, {_day_de(day)}: {label} konnte nicht erstellt werden"
     e = html.escape
     body = f"""<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><title>{e(subject)}</title></head>

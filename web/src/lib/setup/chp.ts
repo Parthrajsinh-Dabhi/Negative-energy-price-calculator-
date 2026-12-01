@@ -115,9 +115,14 @@ export function emptyChpForm(): ChpForm {
   };
 }
 
-/** KWKG §7(1) surcharge bands for fed-in power (ct/kWh), applied to the plant's capacity slices. */
+/**
+ * KWKG 2025 §7(1) surcharge bands for fed-in power (ct/kWh), applied to the plant's capacity slices.
+ * Plants of at most 50 kW get 16 ct/kWh on all fed-in power instead (§7(3a)).
+ */
+const KWKG_SMALL_PLANT_KW = 50;
+const KWKG_SMALL_PLANT_CT = 16;
 const KWKG_BANDS: [number, number][] = [
-  [50, 16],
+  [50, 8],
   [100, 6],
   [250, 5],
   [2000, 4.4],
@@ -125,6 +130,7 @@ const KWKG_BANDS: [number, number][] = [
 ];
 
 export function bandWeightedSurcharge(pKw: number): number {
+  if (pKw > 0 && pKw <= KWKG_SMALL_PLANT_KW) return KWKG_SMALL_PLANT_CT;
   let prev = 0;
   let sum = 0;
   for (const [upTo, ct] of KWKG_BANDS) {

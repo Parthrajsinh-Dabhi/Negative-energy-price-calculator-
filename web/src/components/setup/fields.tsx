@@ -143,9 +143,10 @@ export function NumField({
         </div>
       </div>
       <p id={`${id}-hint`} className="mt-1 text-xs text-ink-muted">
-        {[hint, typicalText ? t.setup.typical(typicalText) : null].filter(Boolean).join(" · ")}
+        {[hint, typicalText ? t.setup.typical(typicalText) : null].filter(Boolean).join(", ")}
       </p>
-      {onTypical && typicalText && !usedTypical && value !== typical && (
+      {/* empty already means "typical": offer the way back only after the user typed something else */}
+      {onTypical && typicalText && !usedTypical && value !== null && value !== undefined && value !== typical && (
         <button
           type="button"
           onClick={onTypical}

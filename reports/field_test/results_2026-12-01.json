@@ -1,0 +1,525 @@
+{
+  "made_on": "2026-12-01",
+  "personas": {
+    "energy_manager": {
+      "role": "consumer",
+      "name": "Metallbetrieb mit 8 E-Transportern (echter Lastgang KIT LG 30)",
+      "state": "BW",
+      "tariff": {
+        "spot_share": 1.0,
+        "fixed_price_eur_mwh": 0.0,
+        "grid_energy_charge_eur_mwh": 35.0,
+        "levies_eur_mwh": 21.0,
+        "capacity_charge_eur_kw_year": 110.0,
+        "current_annual_peak_kw": 243.5,
+        "high_load_windows": null
+      },
+      "base_load_kw": 54.0,
+      "base_load_daily_profile": [
+        [
+          6.0,
+          16.0,
+          84.0
+        ]
+      ],
+      "assets": [
+        {
+          "id": "ev_vans",
+          "name": "Van charging",
+          "name_de": "E-Transporter laden",
+          "kind": "ev_fleet",
+          "p_max_kw": 88.0,
+          "p_min_kw": 0.0,
+          "modulating": true,
+          "buffer_unit": "kWh",
+          "fill_per_kwh": 0.94,
+          "drain_per_h": 0.0,
+          "drain_daily_profile": [
+            [
+              7.0,
+              16.0,
+              32.17
+            ]
+          ],
+          "level_start": 650.0,
+          "level_min": 120.0,
+          "level_max": 680.0,
+          "min_on_steps": 1,
+          "min_off_steps": 1,
+          "max_starts_per_day": null,
+          "available_windows": [
+            [
+              17.0,
+              6.5
+            ]
+          ],
+          "start_cost_eur": 0.0,
+          "baseline_mode": "fixed_hours",
+          "baseline_hours": [
+            [
+              17.0,
+              20.5
+            ]
+          ],
+          "thermostat_on_below": null,
+          "thermostat_off_above": null
+        }
+      ],
+      "battery": null,
+      "pv_kw": null
+    },
+    "chp": {
+      "role": "chp",
+      "name": "Klinikum mit BHKW MWM TCG 3016 V08 (400 kW)",
+      "state": "BY",
+      "chp": {
+        "p_el_max_kw": 400.0,
+        "p_el_min_kw": 200.0,
+        "eta_el": 0.431,
+        "eta_th": 0.436,
+        "start_cost_eur": 8.0,
+        "min_on_steps": 8,
+        "min_off_steps": 4,
+        "max_starts_per_day": 4,
+        "initially_on": true,
+        "unavailable": []
+      },
+      "boiler": {
+        "q_max_kw_th": 1500.0,
+        "eta": 0.92
+      },
+      "eboiler": null,
+      "storage": {
+        "capacity_kwh_th": 1860.8000000000002,
+        "level_start_kwh": 930.4000000000001,
+        "min_kwh": 0.0,
+        "max_kwh": null,
+        "loss_frac_per_h": 0.005
+      },
+      "heat_demand": {
+        "base_kw_th": 300.0,
+        "peak_kw_th": 1300.0,
+        "design_temp_c": -12.0,
+        "heating_limit_c": 15.0,
+        "profile": "residential"
+      },
+      "fuel": {
+        "gas_price_eur_mwh": 103.0,
+        "gas_price_basis": "hs",
+        "hs_hi_ratio": 1.11,
+        "co2_scheme": "nehs",
+        "co2_price_eur_t": 65.0,
+        "co2_included_in_gas_price": false,
+        "emission_factor_t_per_mwh": 0.201
+      },
+      "subsidy": {
+        "enabled": true,
+        "surcharge_ct_kwh": 5.275,
+        "applies_to": "feed_in",
+        "annual_hours_cap": null,
+        "hours_used_ytd": 3300.0
+      },
+      "marketing": {
+        "mode": "feed_in",
+        "marketing_fee_eur_mwh": 3.0,
+        "site_load_kw": null,
+        "metering": "net",
+        "purchase_price_mode": "fixed",
+        "purchase_price_eur_mwh": null,
+        "purchase_adder_eur_mwh": null
+      },
+      "baseline_on_below_frac": 0.3,
+      "baseline_off_above_frac": 0.9
+    }
+  },
+  "kit_lg30": {
+    "annual_mwh": 526.5,
+    "peak_kw": 168.5,
+    "median_night_weekend_kw": 54.0,
+    "median_weekday_day_kw": 84.0,
+    "peak_with_usual_ev_kw": 243.5
+  },
+  "live": {
+    "energy_manager": {
+      "http": 200,
+      "seconds": 0.9,
+      "headline_de": "Morgen: E-Transporter laden von 03:30 bis 04:00, 18:15 bis 18:30, 20:45 bis 21:00 und 1 weitere. Spart 20 € gegenüber Ihrem üblichen Fahrplan.",
+      "headline_en": "Tomorrow: Van charging from 03:30 to 04:00, from 18:15 to 18:30, from 20:45 to 21:00 and 1 more. Saves €20 vs. your usual schedule.",
+      "horizon": {
+        "start": "2026-12-02T00:00:00+01:00",
+        "end": "2026-12-03T00:00:00+01:00",
+        "steps": 96,
+        "forecast_steps": 0
+      },
+      "status": "optimal",
+      "violations": [],
+      "solve_seconds": 0.131,
+      "warnings": [],
+      "saving_eur": 19.85,
+      "guarantees": [
+        {
+          "key": "no_new_peak",
+          "ok": true,
+          "params": {
+            "peak_kw": 142.0,
+            "current_annual_peak_kw": 243.5,
+            "current_peak_kw": 243.5
+          }
+        },
+        {
+          "key": "buffer_within",
+          "ok": true,
+          "params": {
+            "asset_id": "ev_vans",
+            "asset_name": "Van charging",
+            "min": 120.0,
+            "max": 680.0,
+            "unit": "kWh",
+            "lowest": 390.47,
+            "highest": 680.0,
+            "kind": "ev_fleet",
+            "asset_name_de": "E-Transporter laden"
+          }
+        },
+        {
+          "key": "same_output_as_usual",
+          "ok": true,
+          "params": {
+            "asset_id": "ev_vans",
+            "asset_name": "Van charging",
+            "asset_name_de": "E-Transporter laden",
+            "kind": "ev_fleet",
+            "unit": "kWh",
+            "end_level_plan": 649.99,
+            "end_level_usual": 649.99,
+            "target_end_level": 649.99
+          }
+        }
+      ]
+    },
+    "chp": {
+      "http": 200,
+      "seconds": 0.6,
+      "headline_de": "Üblichen Fahrplan beibehalten. Morgen gibt es keine bessere Option.",
+      "headline_en": "Keep your usual schedule. There is no better option tomorrow.",
+      "horizon": {
+        "start": "2026-12-02T00:00:00+01:00",
+        "end": "2026-12-03T00:00:00+01:00",
+        "steps": 96,
+        "forecast_steps": 0
+      },
+      "status": "optimal",
+      "violations": [],
+      "solve_seconds": 0.231,
+      "warnings": [
+        "The best plan found is not better than the usual operation (saving 0.00 EUR); the usual schedule is kept.",
+        "KWKG: the remaining 0 subsidised full-load hours of 2026 run out at 2026-12-02 00:00; later output earns no surcharge."
+      ],
+      "saving_eur": 0.0,
+      "guarantees": [
+        {
+          "key": "storage_within",
+          "ok": true,
+          "params": {
+            "min": 0.0,
+            "max": 1860.8,
+            "unit": "kWh",
+            "lowest": 0.0,
+            "highest": 851.9131
+          }
+        },
+        {
+          "key": "heat_covered",
+          "ok": true,
+          "params": {
+            "unmet_kwh_th": 0.0
+          }
+        },
+        {
+          "key": "same_output_as_usual",
+          "ok": true,
+          "params": {
+            "end_level": 0.0,
+            "target_end_level": 0.0,
+            "unit": "kWh",
+            "end_level_plan": 0.0,
+            "end_level_usual": 0.0
+          }
+        }
+      ]
+    },
+    "samples": {
+      "cement_mill": {
+        "headline_de": "Morgen: Rohmühle 1 von 00:00 bis 15:00 laufen lassen. Spart 1.020 € gegenüber Ihrem üblichen Fahrplan.",
+        "status": "optimal",
+        "violations": [],
+        "solve_seconds": 0.399
+      },
+      "cold_store": {
+        "headline_de": "Morgen: Kühlhaus-Verdichter von 00:15 bis 07:30, 10:15 bis 16:15 und 21:30 bis 24:00 laufen lassen. Spart 182 € gegenüber Ihrem üblichen Fahrplan.",
+        "status": "optimal",
+        "violations": [],
+        "solve_seconds": 0.179
+      },
+      "ev_depot": {
+        "headline_de": "Morgen: E-Transporter laden von 03:30 bis 04:00, 18:15 bis 18:45 und 20:15 bis 24:00. Spart 123 € gegenüber Ihrem üblichen Fahrplan.",
+        "status": "optimal",
+        "violations": [],
+        "solve_seconds": 0.204
+      },
+      "chp_1mw": {
+        "headline_de": "Morgen: BHKW von 00:00 bis 24:00 laufen lassen. 27 € besser als der übliche wärmegeführte Betrieb.",
+        "status": "optimal",
+        "violations": [],
+        "solve_seconds": 0.128
+      },
+      "chp_eboiler": {
+        "headline_de": "Morgen: BHKW von 00:00 bis 24:00 laufen lassen. 46 € besser als der übliche wärmegeführte Betrieb.",
+        "status": "optimal",
+        "violations": [],
+        "solve_seconds": 0.17
+      }
+    }
+  },
+  "tomorrow_em": {
+    "headline_de": "Morgen: E-Transporter laden von 03:30 bis 04:00, 18:15 bis 18:30, 20:45 bis 21:00 und 1 weitere. Spart 20 € gegenüber Ihrem üblichen Fahrplan.",
+    "saving_eur": 19.85,
+    "status": "optimal",
+    "violations": [],
+    "solve_seconds": 0.14,
+    "kept_usual": false,
+    "guarantees": [
+      {
+        "key": "no_new_peak",
+        "ok": true
+      },
+      {
+        "key": "buffer_within",
+        "ok": true
+      },
+      {
+        "key": "same_output_as_usual",
+        "ok": true
+      }
+    ],
+    "independent_lp": {
+      "status": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+      "lp_cost_eur": 93.78,
+      "app_cost_eur": 93.78,
+      "gap_eur": 0.0,
+      "app_energy_kwh": 308.0,
+      "lp_energy_kwh": 308.0
+    },
+    "checker": []
+  },
+  "tomorrow_chp": {
+    "headline_de": "Üblichen Fahrplan beibehalten. Morgen gibt es keine bessere Option.",
+    "saving_eur": 0.0,
+    "status": "optimal",
+    "violations": [],
+    "solve_seconds": 0.09,
+    "kept_usual": true,
+    "guarantees": [
+      {
+        "key": "storage_within",
+        "ok": true
+      },
+      {
+        "key": "heat_covered",
+        "ok": true
+      },
+      {
+        "key": "same_output_as_usual",
+        "ok": true
+      }
+    ],
+    "hand_check": {
+      "components_mine_eur": {
+        "power_revenue": 2254.45,
+        "subsidy": 0.0,
+        "gas_chp": -2546.56,
+        "gas_boiler": -1210.24,
+        "co2": -429.31,
+        "start_cost": -0.0
+      },
+      "max_abs_diff_eur": 0.0,
+      "breakeven_price_eur_mwh": 158.5,
+      "quarter_hours": 96,
+      "chp_on_quarter_hours": 96,
+      "margin_positive_quarter_hours": 96,
+      "decision_agreement": 1.0,
+      "disagreements": []
+    },
+    "avg_price": 237.8,
+    "min_price": 169.0,
+    "max_price": 324.4
+  },
+  "negative_day": {
+    "date": "2026-04-05",
+    "negative_quarter_hours": 69,
+    "min_price": -114.5,
+    "energy_manager": {
+      "headline_de": "Morgen: E-Transporter laden von 06:00 bis 06:30, 17:00 bis 19:30, 21:45 bis 22:00 und 1 weitere. Spart 2,16 € gegenüber Ihrem üblichen Fahrplan.",
+      "saving_eur": 2.16,
+      "status": "optimal",
+      "violations": [],
+      "solve_seconds": 0.07,
+      "kept_usual": false,
+      "guarantees": [
+        {
+          "key": "no_new_peak",
+          "ok": true
+        },
+        {
+          "key": "buffer_within",
+          "ok": true
+        },
+        {
+          "key": "same_output_as_usual",
+          "ok": true
+        }
+      ],
+      "independent_lp": {
+        "status": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+        "lp_cost_eur": 17.64,
+        "app_cost_eur": 17.64,
+        "gap_eur": 0.0,
+        "app_energy_kwh": 308.0,
+        "lp_energy_kwh": 308.0
+      },
+      "ev_kwh_total": 308.0,
+      "ev_kwh_in_negative_hours": 163.9
+    },
+    "chp": {
+      "headline_de": "Morgen: BHKW aus lassen. 1.561 € besser als der übliche wärmegeführte Betrieb.",
+      "saving_eur": 1560.5,
+      "status": "optimal",
+      "violations": [],
+      "solve_seconds": 0.09,
+      "kept_usual": false,
+      "guarantees": [
+        {
+          "key": "storage_within",
+          "ok": true
+        },
+        {
+          "key": "heat_covered",
+          "ok": true
+        },
+        {
+          "key": "same_output_as_usual",
+          "ok": true
+        }
+      ],
+      "hand_check": {
+        "components_mine_eur": {
+          "power_revenue": 0.0,
+          "subsidy": 0.0,
+          "gas_chp": -0.0,
+          "gas_boiler": -1264.98,
+          "co2": -144.56,
+          "start_cost": -0.0
+        },
+        "max_abs_diff_eur": 0.0,
+        "breakeven_price_eur_mwh": 158.5,
+        "quarter_hours": 96,
+        "chp_on_quarter_hours": 0,
+        "margin_positive_quarter_hours": 0,
+        "decision_agreement": 1.0,
+        "disagreements": []
+      },
+      "chp_on_hours_at_negative_price": 0.0,
+      "subsidy_paid_at_non_positive_price_kwh": 0.0
+    }
+  },
+  "backtest_chp_nov": {
+    "totals": {
+      "days_run": 30,
+      "saving_eur": 709.7477059262499,
+      "days_plan_worse": 0,
+      "baseline_eur": 49048.27923159006,
+      "plan_eur": 48338.53152566381
+    },
+    "kpis": {
+      "chp_run_hours_usual": 720.0,
+      "chp_run_hours_plan": 658.0,
+      "chp_full_load_hours_usual": 720.0,
+      "chp_full_load_hours_plan": 655.125,
+      "subsidised_hours_usual": 0.0,
+      "subsidised_hours_plan": 0.0,
+      "starts_usual": 0.0,
+      "starts_plan": 6.0,
+      "power_mwh_usual": 288.00000000000006,
+      "power_mwh_plan": 262.04999999999995,
+      "boiler_heat_mwh_usual": 226.55557594831222,
+      "boiler_heat_mwh_plan": 252.80661451646708,
+      "saving_ct_per_kwh_el_plan": 0.27084438310484643,
+      "days_with_shadow_price": 30
+    },
+    "seconds": 3.6
+  },
+  "backtest_em_sep_nov": {
+    "totals": {
+      "days_run": 90,
+      "saving_eur": 1632.3973208342607,
+      "saving_all_in_eur": 3825.429478611366,
+      "days_plan_worse": 0,
+      "baseline_eur": 41766.09525375,
+      "plan_eur": 40133.69793291574,
+      "capacity_saving_eur": 2193.0321577771047
+    },
+    "kpis": {
+      "flexible_kwh_plan": 27720.00000000009,
+      "flexible_kwh_usual": 27720.0,
+      "shifted_kwh": 22999.93045705271,
+      "shifted_share": 0.8297233209614975,
+      "avg_flex_spot_price_usual_eur_mwh": 247.27940476190477,
+      "avg_flex_spot_price_plan_eur_mwh": 188.39061252401578,
+      "import_kwh_usual": 165892.75,
+      "import_kwh_plan": 165892.75000000006,
+      "saving_ct_per_shifted_kwh": 7.097401115548597
+    },
+    "seconds": 4.2
+  },
+  "uploads": {
+    "kit_raw_30_meters.csv": {
+      "http": 202,
+      "summary": {
+        "rows": 34940,
+        "start": "2017-01-01T00:15:00+01:00",
+        "end": "2017-12-30T23:15:00+01:00",
+        "mean_kw": 4.4,
+        "peak_kw": 8.44,
+        "column_used": "LG 01",
+        "unit_detected": "kW",
+        "warnings": [
+          "The file has 30 value columns; only 'LG 01' was used. Please export one meter per file.",
+          "Column 'LG 01' names no unit; values are taken as kW.",
+          "104 line(s) without a readable time or value were ignored.",
+          "1 duplicate time stamp(s); the last value was kept."
+        ],
+        "backtest_start": "2017-01-02",
+        "backtest_end": "2017-12-30"
+      },
+      "error": null
+    },
+    "portal_export_lg30.csv": {
+      "http": 202,
+      "summary": {
+        "rows": 8740,
+        "start": "2026-09-01T00:00:00+02:00",
+        "end": "2026-12-01T00:00:00+01:00",
+        "mean_kw": 64.49,
+        "peak_kw": 162.0,
+        "column_used": "Leistung kW",
+        "unit_detected": "kW",
+        "warnings": [
+          "4 line(s) without a readable time or value were ignored."
+        ],
+        "backtest_start": "2026-09-01",
+        "backtest_end": "2026-12-01"
+      },
+      "error": null
+    }
+  }
+}

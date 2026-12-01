@@ -49,6 +49,10 @@ def temperature() -> pd.Series:
 
 def _run(key, prices, temperature, **changes):
     site = sample_sites()[key]
+    if site.role == "chp":
+        # these regression cases were measured with the 2025 gas level (45 EUR/MWh Hs) and an 8 ct/kWh
+        # surcharge; the sample now carries the Nov 2026 values (103 EUR/MWh, 4.75 ct/kWh)
+        site.fuel.gas_price_eur_mwh, site.subsidy.surcharge_ct_kwh = 45.0, 8.0
     for path, value in changes.items():
         obj = site
         *parents, leaf = path.split("__")
@@ -130,8 +134,8 @@ def test_a_plan_that_is_not_better_is_never_recommended(prices, temperature, mon
     site, r = _run("chp_1mw", prices, temperature, fuel__gas_price_eur_mwh=88.0)
     assert r.kept_usual and r.comparison.saving_eur == 0.0
     pd.testing.assert_frame_equal(r.plan.schedule, r.baseline.schedule)
-    assert r.headline_en == "Keep your usual schedule — no better option tomorrow."
-    assert r.headline_de == "Üblichen Fahrplan beibehalten – morgen gibt es keine bessere Option."
+    assert r.headline_en == "Keep your usual schedule. There is no better option tomorrow."
+    assert r.headline_de == "Üblichen Fahrplan beibehalten. Morgen gibt es keine bessere Option."
     assert r.windows and all(b["asset_id"] == "chp" for b in r.windows)  # the usual blocks are shown
 
 
@@ -251,7 +255,7 @@ def test_german_headlines_use_german_names_and_bis(prices, temperature):
     _, cement = _run("cement_mill", prices, temperature)
     assert cement.headline_de.startswith("Morgen: Rohmühle 1 von 05:00 bis 15:30 und 19:30 bis 24:00 laufen lassen. "
                                          "Spart 144 € gegenüber Ihrem üblichen Fahrplan.")
-    assert cement.headline_en.startswith("Tomorrow: run Raw mill 1 05:00–15:30 and 19:30–24:00. Saves €144")
+    assert cement.headline_en.startswith("Tomorrow: run Raw mill 1 from 05:00 to 15:30 and from 19:30 to 24:00. Saves €144")
     assert cement.windows[0]["asset_name_de"] == "Rohmühle 1"
     _, cold = _run("cold_store", prices, temperature)
     assert cold.headline_de.startswith("Morgen: Kühlhaus-Verdichter von 04:15 bis 07:45, ")
@@ -259,7 +263,7 @@ def test_german_headlines_use_german_names_and_bis(prices, temperature):
     assert ev.headline_de.startswith("Morgen: E-Transporter laden von 19:45 bis 24:00. Spart ")
     _, chp = _run("chp_1mw", prices, temperature)
     assert chp.headline_de.startswith("Morgen: BHKW von 00:00 bis 24:00 laufen lassen. ")
-    assert chp.headline_en.startswith("Tomorrow: run the CHP 00:00–24:00. €")
+    assert chp.headline_en.startswith("Tomorrow: run the CHP from 00:00 to 24:00. €")
     assert "besser als der übliche wärmegeführte Betrieb" in chp.headline_de
 
 
@@ -286,13 +290,13 @@ def _block(idx, unit, a, b):
 
 
 @pytest.mark.parametrize("lang, eboiler, p_plan, boiler, expected", [
-    ("en", True, None, None, "run the CHP as usual (00:00–01:00); electric boiler instead of gas 01:00–02:00"),
+    ("en", True, None, None, "run the CHP as usual (from 00:00 to 01:00); electric boiler instead of gas from 01:00 to 02:00"),
     ("de", True, None, None, "BHKW wie üblich laufen lassen (00:00 bis 01:00); E-Kessel statt Gaskessel von "
                              "01:00 bis 02:00"),
-    ("en", False, [800, 800, 1000, 1000, 0, 0, 0, 0], None, "run the CHP as usual (00:00–01:00) with adjusted output"),
+    ("en", False, [800, 800, 1000, 1000, 0, 0, 0, 0], None, "run the CHP as usual (from 00:00 to 01:00) with adjusted output"),
     ("de", False, [800, 800, 1000, 1000, 0, 0, 0, 0], None,
      "BHKW wie üblich laufen lassen (00:00 bis 01:00) mit angepasster Leistung"),
-    ("en", False, None, [0, 0, 0, 0, 0, 500, 0, 0], "run the CHP as usual (00:00–01:00); gas boiler at different times"),
+    ("en", False, None, [0, 0, 0, 0, 0, 500, 0, 0], "run the CHP as usual (from 00:00 to 01:00); gas boiler at different times"),
     ("de", False, None, None, "BHKW wie üblich laufen lassen (00:00 bis 01:00)"),
 ])
 def test_chp_headline_says_what_differs_when_the_hours_are_usual(lang, eboiler, p_plan, boiler, expected):

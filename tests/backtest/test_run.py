@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+
 import json
 from datetime import date
 
@@ -64,10 +66,14 @@ def test_chp_state_carries_store_on_off_and_subsidised_hours(fake_data, recorder
     plans, bases = _by_day(recorder.optimise), _by_day(recorder.baseline)
     days = sorted(plans)
     p_el_max = site.chp.p_el_max_kw
-    # Subsidised hours count from 0 at the start of the backtest (site value 3,000 h is not used).
-    assert plans[days[0]]["site"].subsidy.hours_used_ytd == 0.0
-    assert bases[days[0]]["site"].subsidy.hours_used_ytd == 0.0
-    used_plan = used_base = 0.0
+    # A period starting after 1 January begins with the hours a heat-led year would have used since then
+    # (typical weather, same estimate as the shadow price); the site value 3,000 h ("as of today") is not used.
+    need = br._subsidy_need(site, 2026)
+    start_h = need[dt.date(2026, 1, 1)] - need[dt.date(2026, 1, 12)]
+    assert 0.0 < start_h < 12 * 24
+    assert plans[days[0]]["site"].subsidy.hours_used_ytd == pytest.approx(start_h)
+    assert bases[days[0]]["site"].subsidy.hours_used_ytd == pytest.approx(start_h)
+    used_plan = used_base = start_h
     for prev, day in zip(days, days[1:]):
         for entries, kind in ((plans, "plan"), (bases, "base")):
             sch = entries[prev]["result"].schedule
@@ -79,13 +85,16 @@ def test_chp_state_carries_store_on_off_and_subsidised_hours(fake_data, recorder
         assert plans[day]["site"].subsidy.hours_used_ytd == pytest.approx(used_plan)
         assert bases[day]["site"].subsidy.hours_used_ytd == pytest.approx(used_base)
     assert res.kpis["subsidised_hours_plan"] == pytest.approx(
-        used_plan + plans[days[-1]]["result"].schedule["subsidised_kw"].sum() * DT_H / p_el_max)
+        used_plan - start_h + plans[days[-1]]["result"].schedule["subsidised_kw"].sum() * DT_H / p_el_max)
 
 
 def test_subsidised_hours_never_exceed_the_annual_kwkg_cap(fake_data):
     # Cap of 10 h: reached on the first day; afterwards no hours are left. The optimiser marks every
     # eligible kWh as subsidised when the budget is 0, so the backtest must cut that back.
     site = sample_sites()["chp_1mw"]
+    # engine-mechanics scenario with the 2025 gas level (45 EUR/MWh Hs) and an 8 ct/kWh surcharge, under which
+    # the KWKG hours are scarce; the sample itself now carries the Nov 2026 values (103 EUR/MWh, 4.75 ct/kWh)
+    site.fuel.gas_price_eur_mwh, site.subsidy.surcharge_ct_kwh = 45.0, 8.0
     site.subsidy.annual_hours_cap = 10.0
     res = br.run_backtest(site, "2026-01-12", "2026-01-15")
     assert res.totals["days_run"] == 3

@@ -114,6 +114,11 @@ power on site and from the e-boiler, not from selling power at better times.
 - **Sample sites, not real customers.** All five sites are reference plants defined in `core/samples.py` (sizes,
   tariffs, gas price 45 €/MWh Hs, nEHS CO₂ price, KWKG surcharge 8 ct/kWh incl. bonuses, a factory buying at
   spot + 60 €/MWh). A real site's result depends on its own load, buffers, contract and grid fees.
+- **The CHP runs above use one gas price (45 €/MWh Hs) for all 23 months.** That fits 2025; from about
+  August 2026 power and gas prices roughly doubled (day-ahead 100 → 237 €/MWh in November), so the CHP figures
+  overstate late 2026. Since 1 Dec 2026 the samples use 103 €/MWh (TTF 88 + 15) and the KWKG § 7(1) band rate
+  of 4.75 ct/kWh. With those values a 400 kW hospital CHP gained 0.27 ct/kWh in November 2026
+  ([field_test_2026-12-01.md](field_test_2026-12-01.md)). The stored runs were not recomputed.
 - **"Usual operation" is a simple rule** (fixed hours, thermostat, heat-led CHP). A site that already reacts to
   prices will save less.
 - Each day is planned on its own (00:00–24:00) and must end at least as full as the usual operation that day.

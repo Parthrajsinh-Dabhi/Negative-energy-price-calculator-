@@ -1,5 +1,5 @@
 {
- "site_name": "Sample CHP 1 MWel (district heating)",
+ "site_name": "Beispiel BHKW 1 MW (Nahwärme)",
  "role": "chp",
  "start": "2025-01-01",
  "end_exclusive": "2026-11-27",

@@ -1,5 +1,5 @@
 {
- "site_name": "Sample EV depot (30 delivery vans)",
+ "site_name": "Beispiel Paketdepot (30 E-Transporter)",
  "role": "consumer",
  "start": "2025-01-01",
  "end_exclusive": "2026-11-27",

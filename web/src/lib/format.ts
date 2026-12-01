@@ -30,7 +30,7 @@ function df(lang: Lang, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   return f;
 }
 
-const DASH = "–";
+const NA: Record<Lang, string> = { de: "k. A.", en: "n/a" };
 
 /** Avoid "-0" after rounding. */
 function clean(v: number, digits: number): number {
@@ -39,7 +39,7 @@ function clean(v: number, digits: number): number {
 }
 
 export function fmtNumber(v: number | null | undefined, lang: Lang, digits = 0): string {
-  if (v === null || v === undefined || !Number.isFinite(v)) return DASH;
+  if (v === null || v === undefined || !Number.isFinite(v)) return NA[lang];
   return nf(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(clean(v, digits));
 }
 
@@ -51,7 +51,7 @@ export interface EurOptions {
 
 /** 1419.3 -> "1.419 €" (de) / "€1,419" (en). */
 export function fmtEur(v: number | null | undefined, lang: Lang, opts: EurOptions = {}): string {
-  if (v === null || v === undefined || !Number.isFinite(v)) return DASH;
+  if (v === null || v === undefined || !Number.isFinite(v)) return NA[lang];
   const digits = opts.digits ?? 0;
   return nf(lang, {
     style: "currency",
@@ -73,7 +73,7 @@ export function fmtUnit(v: number | null | undefined, unit: string, lang: Lang, 
 
 /** Fraction 0.7 -> "70 %" (de) / "70%" (en). */
 export function fmtPercent(fraction: number | null | undefined, lang: Lang, digits = 0): string {
-  if (fraction === null || fraction === undefined || !Number.isFinite(fraction)) return DASH;
+  if (fraction === null || fraction === undefined || !Number.isFinite(fraction)) return NA[lang];
   return nf(lang, { style: "percent", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(fraction);
 }
 
@@ -207,6 +207,8 @@ export function formatters(lang: Lang) {
     month: (yyyymm: string, style: "short" | "long" = "short") => fmtMonth(yyyymm, lang, style),
     duration: (ms: number) => fmtDuration(ms, lang),
     relative: (iso: string, now: number) => fmtRelative(iso, now, lang),
+    /** "02:00 bis 06:00" / "02:00 to 06:00" */
+    span: (a: string, b: string) => (lang === "de" ? `${a} bis ${b}` : `${a} to ${b}`),
   };
 }
 

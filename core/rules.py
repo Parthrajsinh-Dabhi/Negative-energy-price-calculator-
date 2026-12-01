@@ -62,6 +62,24 @@ SOURCES: dict[str, str] = {
 }
 
 
+# German wording of SOURCES for the German UI (same keys).
+SOURCES_DE: dict[str, str] = {
+    "kwkg_negative_prices": "KWKG § 7 Abs. 5: kein Zuschlag in Zeiten mit Day-Ahead-Preis von null oder darunter; "
+                            "diese Zeiten zählen nicht auf die jährliche Grenze der Vollbenutzungsstunden.",
+    "kwkg_hours_cap": "KWKG § 8 Abs. 4 in der Fassung vom 18.12.2025: Zuschlag für höchstens 3.300 "
+                      "Vollbenutzungsstunden im Kalenderjahr 2026, 3.100 (2027), 2.900 (2028), 2.700 (2029), "
+                      "2.500 (2030); vorher 3.500 h.",
+    "nehs_2026": "BEHG § 10 Abs. 2: Preiskorridor 2026 von 55 bis 65 €/t CO₂; die Versteigerungen 2026 lagen am "
+                 "oberen Rand, 65 €/t.",
+    "gas_emission_factor": "Erdgas 0,201 t CO₂/MWh (Heizwert), rund 55,8 t CO₂/TJ: Standard-Emissionsfaktor nach "
+                           "BEHG (EBeV 2030, Anlage 1) bzw. UBA-Emissionsfaktoren.",
+    "gas_hs_hi": "Gas wird je kWh Brennwert (Hs) abgerechnet (DVGW G 685). Für H-Gas gilt Hs/Hi = 1,11, ein Preis "
+                 "je MWh Hs mal 1,11 ist also der Preis je MWh Hi, auf den sich die Wirkungsgrade beziehen.",
+    "public_holidays": "Gesetzliche Feiertage des Bundeslands (Python-Paket holidays); ohne Bundesland nur die "
+                       "bundesweiten Feiertage.",
+}
+
+
 def annual_hours_cap(year: int, override: float | None = None) -> float:
     """Maximum subsidised KWKG full-load hours for a calendar year.
 

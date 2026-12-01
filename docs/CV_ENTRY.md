@@ -14,7 +14,9 @@ and do not drop the qualifiers ("sample sites", "unseen month", "one test period
 - Formulated both cases as mixed-integer programmes (PuLP + HiGHS) over 92–100 quarter-hour steps, with buffer and
   heat-store limits, minimum on/off times, start limits, peak caps and an iterated shadow price for scarce
   subsidised hours. Every euro is computed by one costing function and hand-checked against real prices for
-  28 Nov 2026. All solves took under 0.4 s.
+  28 Nov 2026. All solves took under 0.4 s. In a field test with a real measured company load profile (KIT, 15 min)
+  the app's plan matched an independently written LP to the cent, and every CHP quarter-hour decision matched a
+  hand-computed margin.
 - Backtested day by day over 695 days (Jan 2025 – Nov 2026) on published prices for **five sample sites**, carrying
   fill levels, KWKG hours and the annual peak across days. In this sample-site backtest the plan beat the usual
   operation in every month at every site. Savings ranged from 1.6 % (cement plant, 257 k€) to 10.0 % (EV depot,
@@ -56,7 +58,8 @@ and do not drop the qualifiers ("sample sites", "unseen month", "one test period
 4. **Backtest savings** come from sample sites (`core/samples.py`) with perfect knowledge of the published day prices,
    compared against a simple usual operation. Always write "sample-site backtest". For CHP it is an upper bound,
    because CHP bids before the auction. Check that `reports/backtest_summary.md` still covers 2025-01-01 – 2026-11-26
-   after any engine change.
+   after any engine change. The CHP backtests use one gas price (45 €/MWh Hs, a 2025 level) for all 23 months.
+   Do not quote 1.97 ct/kWh without that qualifier: at the Nov 2026 gas price the field-test CHP gained 0.27 ct/kWh.
 5. **"No losing month"** holds for months. Single days were worse (for example 162 days at the cold store, where
    the plan holds the annual peak down).
 6. **Solve time "under 0.4 s"** holds for the real winter day in `reports/e2e_2026-11-28.md`. Some spring days with

@@ -207,6 +207,8 @@ export interface Assumption {
   value: number | string;
   unit: string;
   source: string;
+  /** German wording of `source` */
+  source_de?: string;
   as_of: string;
   user_set: boolean;
 }
@@ -216,6 +218,7 @@ export interface ReferenceValue {
   unit: string;
   as_of: string;
   source: string;
+  source_de?: string;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -241,6 +244,8 @@ export interface ReferencesResponse {
   kwkg_hours_cap: Record<string, number>;
   defaults: Record<string, ReferenceValue>;
   sources: Record<string, string>;
+  /** German wording of `sources` */
+  sources_de: Record<string, string>;
 }
 
 export interface PricesResponse {
@@ -423,6 +428,8 @@ export interface PlanResponse {
   chp?: { subsidy: SubsidyStatus } | null;
   assumptions: Assumption[];
   warnings: string[];
+  /** German wording of `warnings` */
+  warnings_de?: string[];
   violations: string[];
   solve_seconds: number;
   /** optimiser status, e.g. "optimal", "time_limit" */
@@ -515,6 +522,8 @@ export interface LoadUploadSummary {
   filled_steps?: number;
   gaps?: unknown[];
   warnings?: string[];
+  /** German wording of `warnings` */
+  warnings_de?: string[];
   backtest_start?: string;
   backtest_end?: string;
 }
@@ -598,6 +607,8 @@ export interface TrackRecordEntry {
   end: string;
   saving_eur: number;
   saving_pct: number | null;
+  /** CHP rows: saving per kWh of CHP power, ct/kWh (a percentage of a near-zero net cost means nothing) */
+  saving_ct_kwh?: number | null;
   days: number;
   days_worse: number;
 }

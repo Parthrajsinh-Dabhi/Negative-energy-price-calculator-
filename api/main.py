@@ -26,7 +26,7 @@ from core.models import CHPSite, ConsumerSite
 from core.planner import plan as run_plan
 from core.rules import (
     H_GAS_HS_HI_RATIO, KWKG_HOURS_CAP, NATURAL_GAS_EF_T_PER_MWH, NEHS_2026_CORRIDOR_EUR_T, NEHS_2026_PRICE_EUR_T,
-    RULES_AS_OF, SOURCES,
+    RULES_AS_OF, SOURCES, SOURCES_DE,
 )
 from core.samples import sample_sites
 from core.timegrid import to_15min
@@ -47,8 +47,8 @@ SAMPLE_META: dict[str, dict[str, str]] = {
                     "description_de": "Rohmühle mit 2 MW füllt ein 1.500-t-Silo, der Ofen zieht rund um die Uhr ab.",
                     "description_en": "A 2 MW raw mill fills a 1,500 t silo; the kiln draws from it around the clock."},
     "cold_store": {"label_de": "Kühlhaus", "label_en": "Cold store",
-                   "description_de": "Tiefkühllager mit 400 kW Verdichtern – die Ware speichert Kälte.",
-                   "description_en": "Frozen-food warehouse with 400 kW compressors – the goods store cold."},
+                   "description_de": "Tiefkühllager mit 400 kW Verdichtern. Die Ware speichert Kälte.",
+                   "description_en": "Frozen-food warehouse with 400 kW compressors. The goods store cold."},
     "ev_depot": {"label_de": "E-Flotte", "label_en": "EV fleet",
                  "description_de": "30 E-Transporter laden nachts im Depot, dazu ein Batteriespeicher mit 200 kWh.",
                  "description_en": "30 electric vans charge overnight at the depot, plus a 200 kWh battery."},
@@ -126,15 +126,17 @@ def references() -> dict:
         "kwkg_hours_cap": {str(y): h for y, h in KWKG_HOURS_CAP.items()},
         "defaults": {
             "hs_hi_ratio": {"value": H_GAS_HS_HI_RATIO, "unit": "Hs/Hi", "as_of": RULES_AS_OF,
-                            "source": SOURCES["gas_hs_hi"]},
+                            "source": SOURCES["gas_hs_hi"], "source_de": SOURCES_DE["gas_hs_hi"]},
             "gas_emission_factor": {"value": NATURAL_GAS_EF_T_PER_MWH, "unit": "t CO2/MWh (Hi)", "as_of": RULES_AS_OF,
-                                    "source": SOURCES["gas_emission_factor"]},
+                                    "source": SOURCES["gas_emission_factor"],
+                                    "source_de": SOURCES_DE["gas_emission_factor"]},
             "nehs_price": {"value": NEHS_2026_PRICE_EUR_T, "unit": "EUR/t", "as_of": RULES_AS_OF,
-                           "source": SOURCES["nehs_2026"]},
-            "nehs_corridor": {"value": f"{lo:g}–{hi:g}", "unit": "EUR/t", "as_of": RULES_AS_OF,
-                              "source": SOURCES["nehs_2026"]},
+                           "source": SOURCES["nehs_2026"], "source_de": SOURCES_DE["nehs_2026"]},
+            "nehs_corridor": {"value": f"{lo:g}-{hi:g}", "unit": "EUR/t", "as_of": RULES_AS_OF,
+                              "source": SOURCES["nehs_2026"], "source_de": SOURCES_DE["nehs_2026"]},
         },
         "sources": dict(SOURCES),
+        "sources_de": dict(SOURCES_DE),
     }
 
 
@@ -313,6 +315,7 @@ async def load_upload(file: UploadFile = File(...), site: str = Form(...), start
                "input_unit": unit, "peak_at": s.get("peak_at"), "annual_mwh": round(float(s["annual_kwh"]) / 1000, 1),
                "days_covered": s.get("days_covered"), "gap_steps": s.get("gap_steps"),
                "filled_steps": s.get("filled_steps"), "gaps": s.get("gaps", []), "warnings": s.get("warnings", []),
+               "warnings_de": s.get("warnings_de", []),
                "backtest_start": d0.isoformat(), "backtest_end": d1.isoformat()}
     return JSONResponse(jsonable({"summary": summary, "backtest_id": job["id"]}), status_code=202)
 

@@ -7,7 +7,7 @@
     "role": "consumer",
     "site": {
       "role": "consumer",
-      "name": "Sample cement plant (raw mill + silo)",
+      "name": "Beispiel Zementwerk (Rohmühle und Silo)",
       "state": "BW",
       "tariff": {
         "spot_share": 0.7,
@@ -70,7 +70,7 @@
     "role": "consumer",
     "site": {
       "role": "consumer",
-      "name": "Sample cold store (frozen food)",
+      "name": "Beispiel Tiefkühllager",
       "state": "NI",
       "tariff": {
         "spot_share": 1.0,
@@ -134,7 +134,7 @@
     "role": "consumer",
     "site": {
       "role": "consumer",
-      "name": "Sample EV depot (30 delivery vans)",
+      "name": "Beispiel Paketdepot (30 E-Transporter)",
       "state": "NW",
       "tariff": {
         "spot_share": 1.0,
@@ -218,7 +218,7 @@
     "role": "chp",
     "site": {
       "role": "chp",
-      "name": "Sample CHP 1 MWel (district heating)",
+      "name": "Beispiel BHKW 1 MW (Nahwärme)",
       "state": "BY",
       "chp": {
         "p_el_max_kw": 1000.0,
@@ -288,7 +288,7 @@
     "role": "chp",
     "site": {
       "role": "chp",
-      "name": "Sample CHP 1 MWel + 1 MW e-boiler (factory)",
+      "name": "Beispiel BHKW 1 MW mit E-Kessel (Werk)",
       "state": "BY",
       "chp": {
         "p_el_max_kw": 1000.0,

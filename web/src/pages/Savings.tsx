@@ -120,7 +120,7 @@ export function SavingsResult({ result, role }: { result: BacktestResult; role: 
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-warn-soft px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-warn">{t.savings.badge}</span>
           <p className="text-sm text-ink-muted">
-            {result.site_name} · {t.savings.period(f.day(result.start), f.day(result.end))}
+            {result.site_name}, {t.savings.period(f.day(result.start), f.day(result.end))}
           </p>
         </div>
         <div className="mt-4 grid gap-6 sm:grid-cols-3">
@@ -188,7 +188,7 @@ export function SavingsResult({ result, role }: { result: BacktestResult; role: 
           </div>
         </details>
         <p className="mt-3 text-xs text-ink-muted">
-          {t.savings.lastRun(f.dateTime(result.generated_at))} · {result.prices_source}
+          {t.savings.lastRun(f.dateTime(result.generated_at))}, {result.prices_source}
         </p>
       </Card>
 
@@ -231,7 +231,7 @@ function SampleResult({ id, role }: { id: string; role: Role }) {
 }
 
 function UploadCard({ onUpload, busy, summary, enabled }: { onUpload: (f: File) => void; busy: boolean; summary: LoadUploadSummary | null; enabled: boolean }) {
-  const { t, f } = useI18n();
+  const { t, f, lang } = useI18n();
   const [file, setFile] = useState<File | null>(null);
   const ref = useRef<HTMLInputElement>(null);
   return (
@@ -263,6 +263,11 @@ function UploadCard({ onUpload, busy, summary, enabled }: { onUpload: (f: File) 
               <p className="text-ink">
                 {t.savings.uploadSummary(f.num(summary.rows), f.day(summary.start.slice(0, 10)), f.day(summary.end.slice(0, 10)), f.unit(summary.mean_kw, "kW"), f.unit(summary.peak_kw, "kW"))}
               </p>
+              {(lang === "de" ? summary.warnings_de : summary.warnings)?.map((w) => (
+                <p key={w} className="text-warn">
+                  {w}
+                </p>
+              ))}
               <p className="text-ink-muted">{t.savings.uploadedUsed}</p>
             </div>
           )}

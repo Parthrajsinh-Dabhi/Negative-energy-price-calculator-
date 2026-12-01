@@ -33,9 +33,9 @@ function DeadlineBox({ plan, deadline }: { plan: PlanResponse; deadline: string 
       <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{t.answer.deadlineLabel}</p>
       {next && (
         <p className="mt-1 text-ink">
-          <span className="font-semibold">{t.answer.deadlineNext(when(next.at), dayName(next.day))}</span>{" "}
+          <span className="font-semibold">{t.answer.deadlineNext(when(next.at), dayName(next.day))}</span>,{" "}
           <span className={cx("tabular-nums", next.at - now < 3 * 3600_000 ? "font-semibold text-warn" : "text-ink-soft")}>
-            · {t.answer.deadlineLeft(f.duration(next.at - now))}
+            {t.answer.deadlineLeft(f.duration(next.at - now))}
           </span>
         </p>
       )}
@@ -130,7 +130,7 @@ export function AnswerCard({ plan, site, deadline, onExport }: AnswerCardProps) 
         )}
 
         <div className="mt-5 flex flex-col gap-4 border-t border-paper-line pt-4 lg:flex-row lg:items-center lg:justify-between">
-          <p className="text-sm text-ink-muted">{dataLine.join(" · ")}</p>
+          <p className="text-sm text-ink-muted">{dataLine.join(", ")}</p>
           <div className="flex flex-wrap items-center gap-3">
             {deadline && <DeadlineBox plan={plan} deadline={deadline} />}
             <Button onClick={onExport}>

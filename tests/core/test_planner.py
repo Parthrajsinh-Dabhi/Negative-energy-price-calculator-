@@ -86,7 +86,7 @@ def test_consumer_report_by_hand():
         "reason_en": "Cheap hours: on average 25 EUR/MWh vs. 45 EUR/MWh over the whole plan.",
         "reason_de": "Günstige Stunden: im Schnitt 25 €/MWh statt 45 €/MWh im Mittel.",
     }]
-    assert r.headline_en == "Tomorrow: run Flexible load 00:00–01:00. Saves €4.00 vs. your usual schedule."
+    assert r.headline_en == "Tomorrow: run Flexible load from 00:00 to 01:00. Saves €4.00 vs. your usual schedule."
     assert r.headline_de == ("Morgen: Flexible load von 00:00 bis 01:00 laufen lassen. "
                              "Spart 4,00 € gegenüber Ihrem üblichen Fahrplan.")
     assert r.kept_usual is False and r.saving_note_en == "" and r.comparison.cash_saving_eur == r.comparison.saving_eur
@@ -109,14 +109,14 @@ def test_today_wording_and_same_cost_keeps_the_usual_schedule():
     r = plan(site, flat, today=dt.date(2026, 3, 10))
     assert r.kept_usual and r.comparison.saving_eur == 0.0
     pd.testing.assert_frame_equal(r.plan.schedule, r.baseline.schedule)
-    assert r.headline_en == "Keep your usual schedule — no better option today."
-    assert r.headline_de == "Üblichen Fahrplan beibehalten – heute gibt es keine bessere Option."
+    assert r.headline_en == "Keep your usual schedule. There is no better option today."
+    assert r.headline_de == "Üblichen Fahrplan beibehalten. Heute gibt es keine bessere Option."
     later = plan(site, flat, today=dt.date(2026, 3, 1))
-    assert later.headline_en == "Keep your usual schedule — no better option for Tue 10 Mar."
-    assert later.headline_de == "Üblichen Fahrplan beibehalten – keine bessere Option für Di., 10.3.."
+    assert later.headline_en == "Keep your usual schedule. There is no better option for Tue 10 Mar."
+    assert later.headline_de == "Üblichen Fahrplan beibehalten. Es gibt keine bessere Option für Di., 10.3.."
     tomorrow = plan(site, flat, today=MONDAY)
-    assert tomorrow.headline_en == "Keep your usual schedule — no better option tomorrow."
-    assert tomorrow.headline_de == "Üblichen Fahrplan beibehalten – morgen gibt es keine bessere Option."
+    assert tomorrow.headline_en == "Keep your usual schedule. There is no better option tomorrow."
+    assert tomorrow.headline_de == "Üblichen Fahrplan beibehalten. Morgen gibt es keine bessere Option."
     normal = plan(site, prices8([10, 20, 30, 40, 50, 60, 70, 80]), today=dt.date(2026, 3, 10))
     assert normal.headline_en.startswith("Today: ") and normal.headline_de.startswith("Heute: ")
     later = plan(site, prices8([10, 20, 30, 40, 50, 60, 70, 80]), today=dt.date(2026, 3, 1))
@@ -173,10 +173,12 @@ def test_consumer_assumptions_and_user_set():
     assert a["public_holidays"]["value"] == "BW" and "subdiv" in a["public_holidays"]["source"]
     assert a["spot_share"]["value"] == pytest.approx(70.0) and a["spot_share"]["unit"] == "%"
     assert a["grid_energy_charge"] == {"key": "grid_energy_charge", "value": 8.0, "unit": "EUR/MWh",
-                                       "source": "your input", "as_of": "2026-03-09", "user_set": True}
+                                       "source": "your input", "source_de": "Ihre Eingabe", "as_of": "2026-03-09",
+                                       "user_set": True}
     assert a["levies"]["user_set"] is False and "not entered by you" in a["levies"]["source"]
     for row in r.assumptions:
-        assert set(row) == {"key", "value", "unit", "source", "as_of", "user_set"}
+        assert set(row) == {"key", "value", "unit", "source", "source_de", "as_of", "user_set"}
+        assert row["source_de"], row["key"]
 
 
 def test_infeasible_plan_falls_back_to_the_usual_operation(monkeypatch):
@@ -215,8 +217,8 @@ def test_chp_plan_must_leave_the_same_heat_in_the_store_as_usual():
     assert r.end_targets == {"storage": pytest.approx(131.25)}
     assert r.kept_usual and r.comparison.saving_eur == 0.0
     assert r.plan.schedule["chp__on"].tolist() == [0, 0, 0, 1, 1, 1, 1, 1]
-    assert r.headline_en == "Keep your usual schedule — no better option tomorrow."
-    assert r.headline_de == "Üblichen Fahrplan beibehalten – morgen gibt es keine bessere Option."
+    assert r.headline_en == "Keep your usual schedule. There is no better option tomorrow."
+    assert r.headline_de == "Üblichen Fahrplan beibehalten. Morgen gibt es keine bessere Option."
     assert "not better than the usual operation" in r.plan.warnings[-1]
 
 
@@ -239,7 +241,7 @@ def test_chp_report_by_hand():
         "reason_en": "Running pays: power sells for 300 EUR/MWh on average.",
         "reason_de": "Laufen lohnt sich: Strom bringt im Schnitt 300 €/MWh.",
     }
-    assert r.headline_en == ("Tomorrow: run the CHP 00:00–00:15 and 01:00–02:00. "
+    assert r.headline_en == ("Tomorrow: run the CHP from 00:00 to 00:15 and from 01:00 to 02:00. "
                              "€1.50 better than your usual heat-led operation.")
     assert r.headline_de == ("Morgen: BHKW von 00:00 bis 00:15 und 01:00 bis 02:00 laufen lassen. "
                              "1,50 € besser als der übliche wärmegeführte Betrieb.")
@@ -259,6 +261,9 @@ def test_chp_report_by_hand():
 
 def test_chp_shadow_price_starts_from_the_baseline_pace():
     site = sample_sites()["chp_1mw"]
+    # engine-mechanics scenario with the 2025 gas level (45 EUR/MWh Hs) and an 8 ct/kWh surcharge, under which
+    # the KWKG hours are scarce; the sample itself now carries the Nov 2026 values (103 EUR/MWh, 4.75 ct/kWh)
+    site.fuel.gas_price_eur_mwh, site.subsidy.surcharge_ct_kwh = 45.0, 8.0
     today = dt.date(2026, 11, 27)
     r = plan(site, sample_prices("winter"), today=today)
     flh_per_day = r.baseline.schedule["subsidised_kw"].sum() * DT_H / 1000.0 / 2.0  # 2-day horizon
@@ -277,14 +282,15 @@ def test_chp_assumptions_show_the_gas_basis_and_legal_sources():
     site = sample_sites()["chp_1mw"]
     r = plan(site, sample_prices("winter"), today=dt.date(2026, 11, 27))
     a = {x["key"]: x for x in r.assumptions}
-    assert a["gas_price"]["value"] == 45.0 and a["gas_price"]["unit"] == "EUR/MWh (Hs)"
-    assert a["gas_price_hi"]["value"] == pytest.approx(49.95) and a["gas_price_hi"]["unit"] == "EUR/MWh (Hi)"
+    assert a["gas_price"]["value"] == 103.0 and a["gas_price"]["unit"] == "EUR/MWh (Hs)"
+    assert a["gas_price_hi"]["value"] == pytest.approx(114.33) and a["gas_price_hi"]["unit"] == "EUR/MWh (Hi)"
+    assert "1,11" in a["gas_price_hi"]["source_de"]
     assert "1.11" in a["hs_hi_ratio"]["source"]
     assert a["co2_price"]["value"] == 65.0 and "BEHG" in a["co2_price"]["source"]
     assert "0.201" in a["co2_emission_factor"]["source"]
     assert a["kwkg_hours_cap"]["value"] == 3300 and "§8(4)" in a["kwkg_hours_cap"]["source"]
     assert a["kwkg_hours_cap"]["as_of"] == "2026-11-27"
-    assert a["boiler_heat_cost"]["value"] == pytest.approx((49.95 + 0.201 * 65) / 0.92)
+    assert a["boiler_heat_cost"]["value"] == pytest.approx((114.33 + 0.201 * 65) / 0.92)
     assert a["public_holidays"]["value"] == "BY"
     assert a["temperature"]["source"].startswith("typical German weather")
     assert "purchase_price" not in a and "eboiler_extra_charges" not in a
@@ -292,6 +298,9 @@ def test_chp_assumptions_show_the_gas_basis_and_legal_sources():
 
 def test_chp_with_eboiler_and_measured_temperature():
     site = sample_sites()["chp_eboiler"]
+    # engine-mechanics scenario with the 2025 gas level (45 EUR/MWh Hs) and an 8 ct/kWh surcharge, under which
+    # the KWKG hours are scarce; the sample itself now carries the Nov 2026 values (103 EUR/MWh, 4.75 ct/kWh)
+    site.fuel.gas_price_eur_mwh, site.subsidy.surcharge_ct_kwh = 45.0, 8.0
     prices = sample_prices("spring")
     # 0 degC: demand 300 + 2100 * 15/27 = 1,467 kW_th exceeds the CHP's 1,200 kW_th, so extra heat is needed
     temp = pd.Series(0.0, index=pd.date_range(prices.index[0], periods=48, freq="h"))
@@ -300,8 +309,9 @@ def test_chp_with_eboiler_and_measured_temperature():
     assert r.violations == []
     a = {x["key"]: x for x in r.assumptions}
     assert a["temperature"] == {"key": "temperature", "value": pytest.approx(0.0), "unit": "degC (mean)",
-                                "source": "Open-Meteo forecast (test)", "as_of": "2026-05-01T10:00:00+00:00",
-                                "user_set": False}
+                                "source": "Open-Meteo forecast (test)",
+                                "source_de": "Wetterprognose und Messwerte von Open-Meteo am Standort",
+                                "as_of": "2026-05-01T10:00:00+00:00", "user_set": False}
     assert "purchase_price" not in a and a["purchase_adder"]["value"] == 60.0 and a["metering"]["value"] == "net"
     assert a["eboiler_extra_charges"]["value"] == 25.0
     eboiler = [b for b in r.windows if b["asset_id"] == "eboiler"]
@@ -355,8 +365,8 @@ def test_euro_format(amount, en, de):
 def test_time_ranges():
     t = lambda s: pd.Timestamp(s, tz=TZ)  # noqa: E731
     assert planner._time_range(t("2026-11-28 09:00"), t("2026-11-28 17:00"), False, "de") == "09:00 bis 17:00"
-    assert planner._time_range(t("2026-11-28 09:00"), t("2026-11-28 17:00"), False, "en") == "09:00–17:00"
-    assert planner._time_range(t("2026-11-28 22:00"), t("2026-11-29 00:00"), False, "en") == "22:00–24:00"
-    assert planner._time_range(t("2026-11-28 22:00"), t("2026-11-29 06:00"), True, "en") == "Sat 22:00–Sun 06:00"
+    assert planner._time_range(t("2026-11-28 09:00"), t("2026-11-28 17:00"), False, "en") == "from 09:00 to 17:00"
+    assert planner._time_range(t("2026-11-28 22:00"), t("2026-11-29 00:00"), False, "en") == "from 22:00 to 24:00"
+    assert planner._time_range(t("2026-11-28 22:00"), t("2026-11-29 06:00"), True, "en") == "from Sat 22:00 to Sun 06:00"
     assert planner._time_range(t("2026-11-28 00:00"), t("2026-11-30 00:00"), True, "de") == "Sa 00:00 bis So 24:00"
     assert planner._time_range(t("2026-11-29 01:00"), t("2026-11-29 05:00"), True, "de") == "So 01:00 bis 05:00"

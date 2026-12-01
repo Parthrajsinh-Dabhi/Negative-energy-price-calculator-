@@ -5,6 +5,7 @@ import { useI18n } from "../i18n";
 import { windowPhrase } from "../lib/answer";
 import { berlinDate } from "../lib/format";
 import {
+  assetStepEuros,
   blockEuros,
   blockIsForecast,
   blockRange,
@@ -26,7 +27,7 @@ function BlockDetail({ plan, block }: { plan: PlanResponse; block: PlanBlock }) 
   const margin = explainCol(plan, "margin_vs_boiler_eur_mwh_el").slice(i0, i1).filter(Number.isFinite);
   const avgMargin = margin.length ? margin.reduce((s, v) => s + v, 0) / margin.length : null;
   const price = col(plan.series.price);
-  const eur = explainCol(plan, "total_eur");
+  const eur = assetStepEuros(plan, block.asset_id);
   const labels = reasonsFor(plan, block.asset_id);
   const chp = plan.role === "chp";
   return (
@@ -36,7 +37,7 @@ function BlockDetail({ plan, block }: { plan: PlanResponse; block: PlanBlock }) 
         {reasons.map((r) => (
           <li key={r.reason} className="text-ink-soft">
             <span className="font-medium text-ink">{t.blocks.reasonCount(t.reasons[r.reason] ?? r.reason, f.unit(r.hours, "h", 2))}</span>
-            {t.reasonsLong[r.reason] && <> – {t.reasonsLong[r.reason]}</>}
+            {t.reasonsLong[r.reason] && <span className="block">{t.reasonsLong[r.reason]}</span>}
           </li>
         ))}
       </ul>
@@ -98,7 +99,7 @@ export function BlocksList({ plan, site }: { plan: PlanResponse; site: Site | nu
               <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                 <div className="min-w-0">
                   <p className="font-semibold text-ink">
-                    {multi && <span className="text-ink-soft">{blockName(b, t.lang.code)} · </span>}
+                    {multi && <span className="text-ink-soft">{blockName(b, t.lang.code)}: </span>}
                     {f.weekday(b.start, "short")} {windowPhrase(b, t, f)}
                     {blockIsForecast(plan, b) && (
                       <span className="ml-2 rounded bg-warn-soft px-1.5 py-0.5 text-xs font-semibold text-warn">{t.blocks.forecast}</span>

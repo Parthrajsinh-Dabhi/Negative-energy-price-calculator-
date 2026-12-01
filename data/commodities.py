@@ -13,18 +13,23 @@ REFERENCE: dict[str, dict] = {
         "as_of": "2026-11-18",
         "source": "ICE Endex Dutch TTF natural gas, front-month settlement 18 Nov 2026 "
                   "(mid-November 2026 range ~82-92 EUR/MWh); wholesale, excl. grid fees, taxes and CO2",
+        "source_de": "ICE Endex TTF Erdgas, Frontmonat, Abrechnungspreis 18.11.2026 (Mitte November 2026 etwa "
+                     "82 bis 92 €/MWh); Großhandel ohne Netzentgelt, Steuern und CO₂",
     },
     "eua": {
         "value": 90.0,
         "unit": "EUR/t",
         "as_of": "2026-11-13",
         "source": "EU ETS allowance (EUA), ICE Endex Dec-26 futures settlement 13 Nov 2026 (~90.1-90.5 EUR/t)",
+        "source_de": "EU-Emissionszertifikat (EUA), ICE Endex Future Dez. 2026, Abrechnungspreis 13.11.2026 "
+                     "(etwa 90,1 bis 90,5 €/t)",
     },
     "nehs": {
         "value": 65.0,
         "unit": "EUR/t",
         "as_of": "2026",
-        "source": "BEHG 2026 corridor 55–65 €, auctions cleared at 65 €",
+        "source": "BEHG 2026 corridor 55 to 65 EUR/t, auctions cleared at 65 EUR/t",
+        "source_de": "BEHG-Preiskorridor 2026 von 55 bis 65 €/t, Versteigerungen bei 65 €/t",
     },
 }
 

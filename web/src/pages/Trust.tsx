@@ -27,7 +27,7 @@ export const LICENCE_LINKS = [
   { label: "CC BY 4.0", href: "https://creativecommons.org/licenses/by/4.0/" },
 ];
 
-function Freshness({ items }: { items: FreshnessEntry[] }) {
+function Freshness({ items, role }: { items: FreshnessEntry[]; role: Role }) {
   const { t, f } = useI18n();
   const now = nowMs();
   const stale = items.some((i) => i.key === "references" && i.status !== "ok");
@@ -39,12 +39,18 @@ function Freshness({ items }: { items: FreshnessEntry[] }) {
           <li key={i.key} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
             <div className="min-w-0">
               <p className="font-medium text-ink">{t.trust.freshness[i.key] ?? i.key}</p>
-              <p className="text-sm text-ink-muted">{i.source}</p>
+              <p className="text-sm text-ink-muted">{t.trust.freshnessSource[i.key] ?? i.source}</p>
             </div>
             <div className="shrink-0 text-sm sm:text-right">
-              <span className={cx("inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold", STATUS_STYLE[i.status] ?? STATUS_STYLE.missing)}>
-                {t.trust.status[i.status] ?? i.status}
-              </span>
+              {i.key === "weather" && role === "consumer" && i.status !== "ok" ? (
+                <span className="inline-block rounded-full bg-paper px-2.5 py-0.5 text-xs font-semibold text-ink-muted">
+                  {t.trust.weatherNotNeeded}
+                </span>
+              ) : (
+                <span className={cx("inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold", STATUS_STYLE[i.status] ?? STATUS_STYLE.missing)}>
+                  {t.trust.status[i.status] ?? i.status}
+                </span>
+              )}
               {i.fetched_at && (
                 <p className="mt-1 text-ink-soft" title={f.dateTime(i.fetched_at)}>
                   {t.trust.fetched(f.relative(i.fetched_at, now))}
@@ -206,12 +212,16 @@ function TrackRecord({ trust, role }: { trust: TrustResponse; role: Role }) {
                     {lang === "de" ? r.label_de : r.label_en}
                   </th>
                   <td className="whitespace-nowrap px-2 py-2 tabular-nums">
-                    {f.day(r.start)} – {f.day(r.end)}
+                    {f.span(f.day(r.start), f.day(r.end))}
                   </td>
                   <td className={cx("px-2 py-2 text-right font-semibold tabular-nums", r.saving_eur >= 0 ? "text-good" : "text-neg-strong")}>
                     {f.eur(r.saving_eur)}
                   </td>
-                  <td className="px-2 py-2 text-right tabular-nums">{r.saving_pct === null ? "–" : f.pct(r.saving_pct / 100, 1)}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{r.saving_pct !== null && r.saving_pct !== undefined
+                      ? f.pct(r.saving_pct / 100, 1)
+                      : r.saving_ct_kwh !== null && r.saving_ct_kwh !== undefined
+                        ? t.trust.ctPerKwh(f.num(r.saving_ct_kwh, 2))
+                        : f.num(null)}</td>
                   <td className="px-2 py-2 text-right tabular-nums">
                     {f.num(r.days_worse)} / {f.num(r.days)}
                   </td>
@@ -246,10 +256,15 @@ function Method({ role }: { role: Role }) {
 }
 
 function References({ refs }: { refs: ReferencesResponse }) {
-  const { t, f } = useI18n();
+  const { t, f, lang } = useI18n();
   const asOf = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? f.day(s) : s);
-  const value = (r: ReferenceValue) => (typeof r.value === "number" ? `${f.num(r.value, Number.isInteger(r.value) ? 0 : 3)} ${r.unit}` : `${r.value} ${r.unit}`);
-  const rows: [string, ReferenceValue][] = [...Object.entries(refs.commodities), ...Object.entries(refs.defaults)];
+  const src = (r: ReferenceValue) => (lang === "de" && r.source_de ? r.source_de : r.source);
+  const unit = (u: string) => u.replace("EUR", "€").replace("CO2", "CO₂").replace("(Hi)", lang === "de" ? "(Heizwert)" : "(net CV)");
+  const value = (r: ReferenceValue) => (typeof r.value === "number" ? `${f.num(r.value, Number.isInteger(r.value) ? 0 : 3)} ${unit(r.unit)}` : `${r.value} ${unit(r.unit)}`);
+  // nehs_price and nehs_corridor repeat the BEHG row of the commodities
+  const rows: [string, ReferenceValue][] = [...Object.entries(refs.commodities), ...Object.entries(refs.defaults)].filter(
+    ([k]) => k !== "nehs_price" && k !== "nehs_corridor",
+  );
   const caps = Object.entries(refs.kwkg_hours_cap);
   return (
     <Card>
@@ -269,7 +284,7 @@ function References({ refs }: { refs: ReferencesResponse }) {
               <tr key={k} className="border-b border-paper-line/70 align-top">
                 <th scope="row" className="px-2 py-2 text-left font-medium text-ink">{t.trust.references[k] ?? k}</th>
                 <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-ink">{value(r)}</td>
-                <td className="px-2 py-2 text-ink-soft">{r.source}</td>
+                <td className="px-2 py-2 text-ink-soft">{src(r)}</td>
                 <td className="whitespace-nowrap px-2 py-2 tabular-nums text-ink-soft">{asOf(r.as_of)}</td>
               </tr>
             ))}
@@ -277,7 +292,7 @@ function References({ refs }: { refs: ReferencesResponse }) {
               <tr key={year} className="border-b border-paper-line/70 align-top">
                 <th scope="row" className="px-2 py-2 text-left font-medium text-ink">{t.trust.kwkgCap(year)}</th>
                 <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-ink">{f.unit(h, "h")}</td>
-                <td className="px-2 py-2 text-ink-soft">KWKG § 8 (4)</td>
+                <td className="px-2 py-2 text-ink-soft">KWKG § 8 Abs. 4</td>
                 <td className="whitespace-nowrap px-2 py-2 tabular-nums text-ink-soft">{asOf(refs.rules_as_of)}</td>
               </tr>
             ))}
@@ -335,7 +350,7 @@ export function Trust({ role }: { role: Role }) {
           <>
             <div className="grid gap-6 lg:grid-cols-5">
               <div className="lg:col-span-2">
-                <Freshness items={trust.data.freshness} />
+                <Freshness items={trust.data.freshness} role={role} />
               </div>
               <div className="lg:col-span-3">
                 <CalibrationCard cal={trust.data.calibration} />

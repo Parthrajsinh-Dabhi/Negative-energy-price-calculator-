@@ -16,6 +16,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from api import clock
 from api.errors import ApiError, invalid_site
+from api.messages_de import to_german
 from core.models import CHPSite, ConsumerSite, Site
 
 SITE_ADAPTER = TypeAdapter(Site)
@@ -229,6 +230,7 @@ def plan_to_json(report, site, *, source: dict, generated_at: pd.Timestamp,
         "chp": chp,
         "assumptions": jsonable(report.assumptions),
         "warnings": warnings,
+        "warnings_de": [to_german(w) for w in warnings],
         "violations": [str(v) for v in report.violations],
         "solve_seconds": jsonable(report.plan.solve_seconds, 3),
         "status": report.plan.status,

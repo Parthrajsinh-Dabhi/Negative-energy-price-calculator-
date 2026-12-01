@@ -28,7 +28,7 @@ function PlanView({ plan, site, setup, onReload }: { plan: PlanResponse; site: S
   const { t, f, lang } = useI18n();
   const first = planDays(plan)[0];
   const pending = first !== undefined && dayHasForecast(plan, first);
-  const notes = [...plan.violations, ...plan.warnings];
+  const notes = [...plan.violations, ...(lang === "de" && plan.warnings_de ? plan.warnings_de : plan.warnings)];
   const exportCsv = () => downloadText(fahrplanFilename(plan, t), fahrplanCsv(plan, site, t, lang));
   return (
     <div className="space-y-6">
@@ -61,7 +61,7 @@ function PlanView({ plan, site, setup, onReload }: { plan: PlanResponse; site: S
         </CardTitle>
         <AssumptionsTable items={plan.assumptions} />
         <p className="mt-3 text-xs text-ink-muted">
-          {plan.source.prices} ({plan.source.prices_license}) · {t.tomorrow.solved(f.num(plan.solve_seconds, 1))}
+          {t.trust.freshnessSource.prices}, CC BY 4.0, {t.tomorrow.solved(f.num(plan.solve_seconds, 1))}
         </p>
         {notes.length > 0 && (
           <details className="mt-4 text-sm">

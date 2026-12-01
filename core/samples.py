@@ -51,7 +51,7 @@ def _cement_mill() -> ConsumerSite:
         current_annual_peak_kw=8600.0,     # this year's highest 15-min import (above the usual 8,400 kW)
     )
     return ConsumerSite(
-        name="Sample cement plant (raw mill + silo)",
+        name="Beispiel Zementwerk (Rohmühle und Silo)",
         state="BW",                                  # Swabian Jura limestone belt, Baden-Württemberg
         tariff=tariff,
         base_load_kw=6000.0,                         # kiln line, cement mills, crushers (not shifted here)
@@ -90,7 +90,7 @@ def _cold_store() -> ConsumerSite:
         current_annual_peak_kw=650.0,      # usual peak 220 + 400 = 620 kW plus summer margin
     )
     return ConsumerSite(
-        name="Sample cold store (frozen food)",
+        name="Beispiel Tiefkühllager",
         state="NI",                                  # food logistics hub in Lower Saxony
         tariff=tariff,
         base_load_kw=150.0,                           # lighting, offices, IT, door heaters
@@ -134,7 +134,7 @@ def _ev_depot() -> ConsumerSite:
         current_annual_peak_kw=760.0,      # usual peak: 150 kW base + 600 kW charging at 18-20 on weekdays
     )
     return ConsumerSite(
-        name="Sample EV depot (30 delivery vans)",
+        name="Beispiel Paketdepot (30 E-Transporter)",
         state="NW",                                  # parcel depot in the Rhine-Ruhr area
         tariff=tariff,
         base_load_kw=80.0,                            # warehouse, lighting, IT
@@ -147,7 +147,7 @@ def _ev_depot() -> ConsumerSite:
 def _chp_1mw() -> CHPSite:
     """1 MWel gas engine CHP for a small district heating network, power sold via a direct marketer."""
     return CHPSite(
-        name="Sample CHP 1 MWel (district heating)",
+        name="Beispiel BHKW 1 MW (Nahwärme)",
         state="BY",               # municipal utility in Bavaria (weather: Nürnberg)
         chp=CHPUnit(
             p_el_max_kw=1000.0,
@@ -173,14 +173,14 @@ def _chp_1mw() -> CHPSite:
             profile="residential",
         ),
         fuel=Fuel(
-            gas_price_eur_mwh=45.0,  # contracted gas price from the bill, per MWh Hs, incl. grid/tax after the
-            gas_price_basis="hs",    # §53a EnergieStG refund; the engine uses 45 * 1.11 = 49.95 EUR/MWh Hi
+            gas_price_eur_mwh=103.0,  # bill price per MWh Hs: TTF 88 EUR/MWh (18 Nov 2026) + ~15 grid fee and
+            gas_price_basis="hs",     # taxes after the §53a EnergieStG refund; engine: 103 * 1.11 = 114.33 EUR/MWh Hi
             co2_scheme="nehs",       # 2.5 MW fuel < 20 MW: outside the EU ETS -> BEHG/nEHS
             co2_price_eur_t=NEHS_2026_PRICE_EUR_T,
             emission_factor_t_per_mwh=NATURAL_GAS_EF_T_PER_MWH,
         ),
         subsidy=KWKGSubsidy(
-            surcharge_ct_kwh=8.0,    # example incl. bonuses (band-weighted base surcharge for 1 MW is ~5.2 ct/kWh)
+            surcharge_ct_kwh=4.75,   # KWKG 2025 §7(1) band-weighted for 1 MW fed in: (50*8 + 50*6 + 150*5 + 750*4.4)/1000
             applies_to="feed_in",
             hours_used_ytd=3000.0,   # assumption: 3,000 of 3,300 subsidised full-load hours used by late November
         ),
@@ -198,7 +198,7 @@ def _chp_eboiler() -> CHPSite:
     """
     base = _chp_1mw()
     return base.model_copy(update={
-        "name": "Sample CHP 1 MWel + 1 MW e-boiler (factory)",
+        "name": "Beispiel BHKW 1 MW mit E-Kessel (Werk)",
         "eboiler": ElectricBoiler(
             p_max_kw=1000.0, eta=0.99,
             extra_charges_eur_mwh=25.0,  # grid fee + levies on top of spot (reduced, e.g. §13k / atypical use)

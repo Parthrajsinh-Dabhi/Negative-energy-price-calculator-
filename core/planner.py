@@ -24,15 +24,15 @@ user_set=()) -> PlanReport` runs, in this order:
    (must be empty), `schedule_notes`.
 4. Never recommend a worse plan: if the saving is below SAME_COST_EUR (0.50 EUR, i.e. the plan is not
    better than usual), the usual schedule is returned as the plan (`kept_usual` True, saving 0) and the
-   headline says "Keep your usual schedule — no better option tomorrow." (DE: "Üblichen Fahrplan
-   beibehalten – morgen gibt es keine bessere Option.").
+   headline says "Keep your usual schedule. There is no better option tomorrow." (DE: "Üblichen Fahrplan
+   beibehalten. Morgen gibt es keine bessere Option.").
 5. Optional `price_bands` (DataFrame with columns p10 and p90 on the price index; NaN = published
    step, the price itself is used): plan and baseline schedules are re-priced at P10 and at P90
    (same decisions; KWKG surcharge dropped in steps whose band price is <= 0) and
    `comparison.saving_range_eur = (lowest, highest)` of the two savings.
 6. The answer: run blocks (`windows`), `guarantees`, `assumptions` and a one-sentence headline in
    English and German ("Morgen: Rohmühle 1 von 09:00 bis 17:00 laufen lassen. Spart 540 € gegenüber
-   Ihrem üblichen Fahrplan."; German names from BufferedLoad.name_de). CHP: "Run the CHP 06:00–09:30 ..."
+   Ihrem üblichen Fahrplan."; German names from BufferedLoad.name_de). CHP: "Run the CHP 06:00 to 09:30 ..."
    / "BHKW von 06:00 bis 09:30 laufen lassen"; when the CHP runs the same hours as usual the headline
    says so and names what differs (e-boiler instead of gas, adjusted output, boiler timing).
    Self-consumption with metering "full_feed_in" adds "Assumes full feed-in with separate metering."
@@ -76,7 +76,7 @@ from core.inputs import prepare_inputs
 from core.models import CHPSite, Comparison, ConsumerSite, CostBreakdown, PlanInputs, PlanResult
 from core.optimiser import optimise
 from core.rules import (
-    H_GAS_HS_HI_RATIO, NATURAL_GAS_EF_T_PER_MWH, NEHS_2026_PRICE_EUR_T, RULES_AS_OF, SOURCES, annual_hours_cap,
+    H_GAS_HS_HI_RATIO, NATURAL_GAS_EF_T_PER_MWH, NEHS_2026_PRICE_EUR_T, RULES_AS_OF, SOURCES, SOURCES_DE, annual_hours_cap,
     boiler_heat_cost_eur_per_mwh_th, gas_price_hi, high_load_window_mask, remaining_subsidised_hours,
     subsidy_shadow_price,
 )
@@ -91,7 +91,9 @@ SHADOW_RESOLVE_TIME_LIMIT_S = 4.0  # re-solves of the fixed point that need long
 GERMAN_VERBS = ("laden", "kühlen", "mahlen", "pumpen", "heizen", "füllen")  # name_de already ends with a verb
 
 USER_INPUT_SOURCE = "your input"
+USER_INPUT_SOURCE_DE = "Ihre Eingabe"
 DEFAULT_SOURCE = "default value of the site setup (not entered by you), please check"
+DEFAULT_SOURCE_DE = "Vorgabewert der Einrichtung, nicht von Ihnen eingetragen. Bitte prüfen."
 
 _WEEKDAYS = {"en": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), "de": ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")}
 _MONTHS_EN = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -421,18 +423,22 @@ def _assumptions(site, inputs: PlanInputs, temperature_c: Optional[pd.Series], t
                  user_set: set[str]) -> list[dict]:
     rows: list[dict] = []
 
-    def add(key: str, value, unit: str, source: str | None = None, as_of: str = RULES_AS_OF):
+    def add(key: str, value, unit: str, source: str | None = None, as_of: str = RULES_AS_OF,
+            source_de: str | None = None):
         """`source` None: a site value without a legal reference."""
         typed = key in user_set
         rows.append({"key": key, "value": value, "unit": unit,
                      "source": USER_INPUT_SOURCE if typed else (source or DEFAULT_SOURCE),
+                     "source_de": USER_INPUT_SOURCE_DE if typed else (source_de or DEFAULT_SOURCE_DE),
                      "as_of": today.isoformat() if typed else as_of, "user_set": typed})
 
-    def derived(key: str, value, unit: str, source: str, as_of: str = today.isoformat()):
+    def derived(key: str, value, unit: str, source: str, source_de: str, as_of: str = today.isoformat()):
         """A value calculated from other assumptions or supplied with the request, not typed by the user."""
-        rows.append({"key": key, "value": value, "unit": unit, "source": source, "as_of": as_of, "user_set": False})
+        rows.append({"key": key, "value": value, "unit": unit, "source": source, "source_de": source_de,
+                     "as_of": as_of, "user_set": False})
 
-    add("public_holidays", site.state or "national", "state", SOURCES["public_holidays"])
+    add("public_holidays", site.state or "national", "state", SOURCES["public_holidays"],
+        source_de=SOURCES_DE["public_holidays"])
     if isinstance(site, ConsumerSite):
         tf = site.tariff
         add("spot_share", tf.spot_share * 100.0, "%")
@@ -448,22 +454,28 @@ def _assumptions(site, inputs: PlanInputs, temperature_c: Optional[pd.Series], t
     basis = fuel.gas_price_basis.capitalize()
     add("gas_price", fuel.gas_price_eur_mwh, f"EUR/MWh ({basis})")
     if fuel.gas_price_basis == "hs":
-        add("hs_hi_ratio", fuel.hs_hi_ratio, "Hs/Hi",
-            SOURCES["gas_hs_hi"] if fuel.hs_hi_ratio == H_GAS_HS_HI_RATIO else None)
-        derived("gas_price_hi", gas_price_hi(fuel), "EUR/MWh (Hi)", f"calculated: gas price (Hs) x {fuel.hs_hi_ratio:g}")
+        std = fuel.hs_hi_ratio == H_GAS_HS_HI_RATIO
+        add("hs_hi_ratio", fuel.hs_hi_ratio, "Hs/Hi", SOURCES["gas_hs_hi"] if std else None,
+            source_de=SOURCES_DE["gas_hs_hi"] if std else None)
+        derived("gas_price_hi", gas_price_hi(fuel), "EUR/MWh (Hi)", f"calculated: gas price (Hs) x {fuel.hs_hi_ratio:g}",
+                f"berechnet: Gaspreis (Hs) × {fuel.hs_hi_ratio:g}".replace(".", ","))
     legal_co2 = fuel.co2_scheme == "nehs" and fuel.co2_price_eur_t == NEHS_2026_PRICE_EUR_T
     add("co2_price", 0.0 if fuel.co2_included_in_gas_price else fuel.co2_price_eur_t,
-        f"EUR/t ({'nEHS' if fuel.co2_scheme == 'nehs' else 'EU ETS'})", SOURCES["nehs_2026"] if legal_co2 else None)
+        f"EUR/t ({'nEHS' if fuel.co2_scheme == 'nehs' else 'EU ETS'})", SOURCES["nehs_2026"] if legal_co2 else None,
+        source_de=SOURCES_DE["nehs_2026"] if legal_co2 else None)
+    std_ef = fuel.emission_factor_t_per_mwh == NATURAL_GAS_EF_T_PER_MWH
     add("co2_emission_factor", fuel.emission_factor_t_per_mwh, "t CO2/MWh (Hi)",
-        SOURCES["gas_emission_factor"] if fuel.emission_factor_t_per_mwh == NATURAL_GAS_EF_T_PER_MWH else None)
+        SOURCES["gas_emission_factor"] if std_ef else None,
+        source_de=SOURCES_DE["gas_emission_factor"] if std_ef else None)
     derived("boiler_heat_cost", boiler_heat_cost_eur_per_mwh_th(fuel, site.boiler), "EUR/MWh_th",
-            "calculated: (gas (Hi) + CO2) / boiler efficiency")
+            "calculated: (gas (Hi) + CO2) / boiler efficiency", "berechnet: (Gas (Hi) + CO₂) / Kesselwirkungsgrad")
     sub = site.subsidy
     if sub is not None and sub.enabled:
         year = ensure_berlin(inputs.index)[0].year
         add("kwkg_surcharge", sub.surcharge_ct_kwh, "ct/kWh")
         add("kwkg_hours_cap", annual_hours_cap(year, sub.annual_hours_cap), "h",
-            SOURCES["kwkg_hours_cap"] if sub.annual_hours_cap is None else None)
+            SOURCES["kwkg_hours_cap"] if sub.annual_hours_cap is None else None,
+            source_de=SOURCES_DE["kwkg_hours_cap"] if sub.annual_hours_cap is None else None)
         add("kwkg_hours_used_ytd", sub.hours_used_ytd, "h")
     mk = site.marketing
     add("marketing_fee", mk.marketing_fee_eur_mwh, "EUR/MWh")
@@ -477,10 +489,13 @@ def _assumptions(site, inputs: PlanInputs, temperature_c: Optional[pd.Series], t
         add("eboiler_extra_charges", site.eboiler.extra_charges_eur_mwh, "EUR/MWh")
     temp = inputs.temperature_c
     if temperature_c is None:
-        derived("temperature", float(temp.mean()), "degC (mean)", "typical German weather (monthly mean + daily cycle)")
+        derived("temperature", float(temp.mean()), "degC (mean)", "typical German weather (monthly mean + daily cycle)",
+                "typisches deutsches Wetter (Monatsmittel und Tagesgang)")
     else:
-        derived("temperature", float(temp.mean()), "degC (mean)",
-                temperature_c.attrs.get("source", "weather data supplied with the request"),
+        src = str(temperature_c.attrs.get("source", "weather data supplied with the request"))
+        src_de = ("Wetterprognose und Messwerte von Open-Meteo am Standort" if "Open-Meteo" in src
+                  else "Wetterdaten aus der Anfrage")
+        derived("temperature", float(temp.mean()), "degC (mean)", src, src_de,
                 str(temperature_c.attrs.get("fetched_at", today.isoformat())))
     return rows
 
@@ -532,20 +547,21 @@ def _horizon_label(dates: list[dt.date], today: dt.date, lang: str) -> str:
         if first == today:
             return "Today" if lang == "en" else "Heute"
         return _day_label(first, lang)
-    return f"{_day_label(first, lang)} – {_day_label(last, lang)}"
+    return f"{_day_label(first, lang)} {'to' if lang == 'en' else 'bis'} {_day_label(last, lang)}"
 
 
 def _time_range(start: pd.Timestamp, end: pd.Timestamp, multi_day: bool, lang: str) -> str:
-    """'09:00–17:00' (German '09:00 bis 17:00'); with several days 'Sat 22:00–Sun 06:00'; an end at
+    """'09:00 to 17:00' (German '09:00 bis 17:00'); with several days 'Sat 22:00 to Sun 06:00'; an end at
     midnight is shown as 24:00 of the day of the block's last step."""
     last = end - STEP
     at_midnight = end.date() != last.date()
     end_day, end_txt = (last, "24:00") if at_midnight else (end, f"{end:%H:%M}")
-    dash = "–" if lang == "en" else " bis "
+    dash = " to " if lang == "en" else " bis "
+    pre = "from " if lang == "en" else ""  # German: "von" comes once before the list
     if not multi_day:
-        return f"{start:%H:%M}{dash}{end_txt}"
+        return f"{pre}{start:%H:%M}{dash}{end_txt}"
     wd = _WEEKDAYS[lang]
-    first = f"{wd[start.weekday()]} {start:%H:%M}"
+    first = f"{pre}{wd[start.weekday()]} {start:%H:%M}"
     if end_day.date() == start.date():
         return f"{first}{dash}{end_txt}"
     return f"{first}{dash}{wd[end_day.weekday()]} {end_txt}"
@@ -583,7 +599,7 @@ def _headlines(site, inputs: PlanInputs, result: PlanResult, base: PlanResult, c
 
 
 def _keep_usual_headline(dates: list[dt.date], today: dt.date, lang: str) -> str:
-    """'Keep your usual schedule — no better option tomorrow.' (today / for <day>)."""
+    """'Keep your usual schedule. There is no better option tomorrow.' (today / for <day>)."""
     first, last = dates[0], dates[-1]
     if first == last and first == today + dt.timedelta(days=1):
         when_en, when_de = "tomorrow", "morgen"
@@ -593,10 +609,10 @@ def _keep_usual_headline(dates: list[dt.date], today: dt.date, lang: str) -> str
         label = _horizon_label(dates, today, lang)
         when_en, when_de = f"for {label}", f"für {label}"
     if lang == "en":
-        return f"Keep your usual schedule — no better option {when_en}."
+        return f"Keep your usual schedule. There is no better option {when_en}."
     if when_de in ("morgen", "heute"):
-        return f"Üblichen Fahrplan beibehalten – {when_de} gibt es keine bessere Option."
-    return f"Üblichen Fahrplan beibehalten – keine bessere Option {when_de}."
+        return f"Üblichen Fahrplan beibehalten. {when_de.capitalize()} gibt es keine bessere Option."
+    return f"Üblichen Fahrplan beibehalten. Es gibt keine bessere Option {when_de}."
 
 
 def _unit_times(blocks: list[dict], unit_id: str, multi: bool, lang: str) -> list[str]:

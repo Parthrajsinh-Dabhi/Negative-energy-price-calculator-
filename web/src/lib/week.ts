@@ -69,7 +69,7 @@ export function extremeWindow(fc: ForecastResponse, day: string, hours: number, 
 }
 
 export function spanText(s: Span, f: Formatters): string {
-  return `${f.time(s.start)}–${f.endTime(s.end)}`;
+  return f.span(f.time(s.start), f.endTime(s.end));
 }
 
 /** Up to three plain suggestions for the week, for the role. */

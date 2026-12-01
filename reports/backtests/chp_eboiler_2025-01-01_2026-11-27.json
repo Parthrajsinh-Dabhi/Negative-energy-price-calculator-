@@ -1,5 +1,5 @@
 {
- "site_name": "Sample CHP 1 MWel + 1 MW e-boiler (factory)",
+ "site_name": "Beispiel BHKW 1 MW mit E-Kessel (Werk)",
  "role": "chp",
  "start": "2025-01-01",
  "end_exclusive": "2026-11-27",

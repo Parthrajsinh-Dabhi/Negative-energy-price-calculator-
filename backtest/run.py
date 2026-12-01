@@ -61,7 +61,7 @@ from core.heat_demand import TYPICAL_WEATHER_LABEL
 from core.inputs import prepare_inputs
 from core.models import CHPSite, ConsumerSite, PlanInputs
 from core.optimiser import optimise
-from core.rules import remaining_subsidised_hours, subsidy_shadow_price
+from core.rules import annual_hours_cap, remaining_subsidised_hours, subsidy_shadow_price
 from core.timegrid import DT_H, day_index, ensure_berlin, to_15min
 from data import DataUnavailable
 from data.energy_charts import fetch_day_ahead_prices
@@ -83,9 +83,9 @@ CAVEATS: dict[str, tuple[str, str]] = {
         "uses the same published prices, so this is achievable for day-ahead-published hours.",
     ),
     "daily_horizon": (
-        "Jeder Tag wird für sich geplant (00:00–24:00) und muss mindestens so voll enden wie der übliche Betrieb "
+        "Jeder Tag wird für sich geplant (00:00 bis 24:00) und muss mindestens so voll enden wie der übliche Betrieb "
         "an diesem Tag; Verschiebungen über Mitternacht hinaus werden nicht genutzt.",
-        "Each day is planned on its own (00:00–24:00) and must end at least as full as the usual operation that "
+        "Each day is planned on its own (00:00 to 24:00) and must end at least as full as the usual operation that "
         "day; shifting across midnight is not used.",
     ),
     "midnight_state": (
@@ -363,6 +363,13 @@ def run_backtest(
     counts = {"fallback": 0, "relaxed": 0, "baseline_clipped": 0, "typical_weather": 0, "subsidy_capped": 0}
     needs: dict[int, dict[date, float]] = {}
     rations_subsidy = isinstance(site, CHPSite) and site.subsidy is not None and site.subsidy.enabled
+    if rations_subsidy and (d0.month, d0.day) != (1, 1):
+        # a period that starts during the year: the KWKG hours used since 1 January are not zero. Estimate them
+        # with the heat-led need of a typical weather year (the same estimate the shadow price uses), capped.
+        needs[d0.year] = _subsidy_need(site, d0.year)
+        used_before = needs[d0.year][date(d0.year, 1, 1)] - needs[d0.year][d0]
+        cap = annual_hours_cap(d0.year, site.subsidy.annual_hours_cap)
+        plan_state.subsidised_h = base_state.subsidised_h = min(cap, max(0.0, used_before))
     for i, day in enumerate(days):
         day_prices = _day_prices(prices, day)
         base_load, load_ok = _day_base_load(base_load_kw, day)

@@ -121,8 +121,8 @@ def test_sample_sites_match_the_spec():
     assert (chp.chp.p_el_max_kw, chp.chp.eta_el, chp.chp.eta_th) == (1000, 0.40, 0.48)
     assert chp.boiler.q_max_kw_th == 2500 and chp.storage.capacity_kwh_th == pytest.approx(2300, rel=0.02)
     assert (chp.heat_demand.base_kw_th, chp.heat_demand.peak_kw_th) == (300, 2400)
-    assert chp.marketing.mode == "feed_in" and chp.subsidy.surcharge_ct_kwh == 8.0
-    assert chp.fuel.gas_price_eur_mwh == 45 and chp.fuel.co2_price_eur_t == 65 and chp.fuel.co2_scheme == "nehs"
+    assert chp.marketing.mode == "feed_in" and chp.subsidy.surcharge_ct_kwh == 4.75
+    assert chp.fuel.gas_price_eur_mwh == 103 and chp.fuel.co2_price_eur_t == 65 and chp.fuel.co2_scheme == "nehs"
     eb = s["chp_eboiler"]
     assert eb.eboiler.p_max_kw == 1000 and eb.eboiler.extra_charges_eur_mwh == 25
     assert eb.marketing.mode == "self_consumption" and eb.eboiler is not None and chp.eboiler is None

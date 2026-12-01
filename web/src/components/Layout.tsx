@@ -85,7 +85,8 @@ export function Layout({ role, children }: { role?: Role; children: ReactNode })
           <div className="flex items-center gap-3">
             {role && (
               <Link to="/" className="hidden text-sm text-ink-muted hover:text-ink sm:inline" title={t.nav.switchRole}>
-                {t.roles[role].who} · <span className="underline underline-offset-2">{t.nav.switchRole}</span>
+                <span className="mr-3">{t.roles[role].who}</span>
+                <span className="underline underline-offset-2">{t.nav.switchRole}</span>
               </Link>
             )}
             <LangToggle />

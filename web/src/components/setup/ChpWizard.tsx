@@ -192,7 +192,7 @@ export function ChpWizard({ samples, refs }: { samples: SamplesResponse | null; 
                 extra:
                   basePeak !== null ? (
                     <p className="mt-1 text-sm text-ink-soft">
-                      {F.heatBaseKw.label}: {f.unit(basePeak[0], "kW")} · {F.heatPeakKw.label}: {f.unit(basePeak[1], "kW")}
+                      {F.heatBaseKw.label}: {f.unit(basePeak[0], "kW")}, {F.heatPeakKw.label}: {f.unit(basePeak[1], "kW")}
                     </p>
                   ) : undefined,
               })

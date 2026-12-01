@@ -62,6 +62,13 @@ const numParam = (g: Guarantee | undefined, k: string): number | undefined => {
   return typeof v === "number" ? v : undefined;
 };
 
+/** Round an axis maximum up to a readable value: 8,944 -> 9,000; 676 -> 700. */
+function niceCeil(v: number): number {
+  if (!(v > 0)) return v;
+  const step = 10 ** Math.floor(Math.log10(v)) / 2;
+  return Math.ceil(v / step) * step;
+}
+
 function limitLines(min: number | undefined, max: number | undefined, t: Dict): Obj | undefined {
   const data: Obj[] = [];
   if (min !== undefined) data.push({ yAxis: min, name: t.timeline.min, label: { formatter: t.timeline.min } });
@@ -79,7 +86,7 @@ function limitLines(min: number | undefined, max: number | undefined, t: Dict): 
 function planUsualPair(name: string, planVals: number[], usualVals: number[], t: Dict, asBars: boolean): Obj[] {
   const plan: Obj = asBars
     ? {
-        name: `${name} · ${t.timeline.plan}`,
+        name: `${name} (${t.timeline.plan})`,
         type: "bar",
         data: planVals.map((v) => (Number.isFinite(v) ? v : null)),
         barCategoryGap: "0%",
@@ -88,7 +95,7 @@ function planUsualPair(name: string, planVals: number[], usualVals: number[], t:
         emphasis: { disabled: true },
       }
     : {
-        name: `${name} · ${t.timeline.plan}`,
+        name: `${name} (${t.timeline.plan})`,
         type: "line",
         data: planVals.map((v) => (Number.isFinite(v) ? v : null)),
         showSymbol: false,
@@ -97,7 +104,7 @@ function planUsualPair(name: string, planVals: number[], usualVals: number[], t:
         areaStyle: { color: C.planSoft },
       };
   const usual: Obj = {
-    name: `${name} · ${t.timeline.usual}`,
+    name: `${name} (${t.timeline.usual})`,
     type: "line",
     step: asBars ? "start" : undefined,
     data: usualVals.map((v) => (Number.isFinite(v) ? v : null)),
@@ -218,7 +225,7 @@ export function buildTimeline(plan: PlanResponse, site: Site | null, t: Dict, f:
     for (const a of planAssets(plan, site, t.lang.code)) {
       const g = findGuarantee(plan, "buffer_within", a.id);
       const unit = typeof g?.params.unit === "string" ? g.params.unit : "";
-      const title = `${a.name} · ${t.timeline.level}`;
+      const title = `${a.name}: ${t.timeline.level}`;
       const pair = planUsualPair(title, col(series.plan[`${a.id}__level`], n), col(series.baseline[`${a.id}__level`], n), t, false);
       const lines = limitLines(numParam(g, "min"), numParam(g, "max"), t);
       if (lines && pair[0]) pair[0].markLine = lines;
@@ -242,7 +249,7 @@ export function buildTimeline(plan: PlanResponse, site: Site | null, t: Dict, f:
         data: [{ yAxis: peak }],
       };
     }
-    panels.push({ key: "import", title: t.timeline.gridImport, unit: "kW", height: 120, series: pair, yMax: peak ? peak * 1.04 : undefined });
+    panels.push({ key: "import", title: t.timeline.gridImport, unit: "kW", height: 120, series: pair, yMax: peak ? niceCeil(peak * 1.04) : undefined });
   }
 
   // layout
@@ -327,12 +334,12 @@ function tooltipHtml(params: unknown, plan: PlanResponse, t: Dict, f: Formatters
   const fc = plan.series.is_forecast[i];
   const price = plan.series.price[i];
   const rows = [
-    `<div style="font-weight:600;margin-bottom:4px">${fmtWeekday(iso, lang, "short")} ${fmtTime(iso, lang)}${fc ? ` · ${t.common.forecast}` : ""}</div>`,
+    `<div style="font-weight:600;margin-bottom:4px">${fmtWeekday(iso, lang, "short")} ${fmtTime(iso, lang)}${fc ? ` (${t.common.forecast})` : ""}</div>`,
     `<div>${t.timeline.price}: <b>${f.price(price ?? null)}</b></div>`,
   ];
   const lo = plan.series.price_p10?.[i];
   const hi = plan.series.price_p90?.[i];
-  if (fc && typeof lo === "number" && typeof hi === "number") rows.push(`<div style="color:${C.muted}">${t.timeline.band}: ${f.num(lo)} – ${f.num(hi)}</div>`);
+  if (fc && typeof lo === "number" && typeof hi === "number") rows.push(`<div style="color:${C.muted}">${t.timeline.band}: ${f.span(f.num(lo), f.num(hi))}</div>`);
   for (const p of list) {
     if (p.seriesName === t.timeline.price || p.seriesName === "p10" || p.seriesName === t.timeline.band) continue;
     const v = typeof p.value === "number" ? p.value : null;

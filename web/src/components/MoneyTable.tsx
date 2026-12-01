@@ -56,7 +56,7 @@ export function MoneyTable({ plan, site }: { plan: PlanResponse; site: Site | nu
                           <path d="M7 4l6 6-6 6z" />
                         </svg>
                         {t.money.rows[r.key] ?? r.key}
-                        <span className="sr-only">– {t.money.showFormula}</span>
+                        <span className="sr-only">, {t.money.showFormula}</span>
                       </button>
                     </th>
                     <td className="px-2 py-2.5 text-right text-ink-soft">{value(r.usual)}</td>

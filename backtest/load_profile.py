@@ -86,11 +86,21 @@ def parse_load_csv(source: Source) -> LoadProfile:
     stamps = _parse_times(table, time_cols)
     values = _parse_numbers(table[value_col], decimal_comma) * scale
     warnings: list[str] = []
+    warnings_de: list[str] = []
+    others = [i for i in range(len(header)) if i not in time_cols and i != value_col and header[i]
+              and _parse_numbers(table[i], decimal_comma).notna().mean() > 0.5]
+    if others:
+        warnings.append(f"The file has {len(others) + 1} value columns; only {header[value_col]!r} was used. "
+                        "Please export one meter per file.")
+        warnings_de.append(f"Die Datei hat {len(others) + 1} Wertespalten, verwendet wurde nur „{header[value_col]}“. "
+                           "Bitte je Zähler eine eigene Datei exportieren.")
     if unit == "kW (assumed)":
         warnings.append(f"Column {header[value_col]!r} names no unit; values are taken as kW.")
+        warnings_de.append(f"Die Spalte „{header[value_col]}“ nennt keine Einheit, die Werte werden als kW gelesen.")
     ok = stamps.notna() & values.notna()
     if (~ok).sum():
         warnings.append(f"{int((~ok).sum())} line(s) without a readable time or value were ignored.")
+        warnings_de.append(f"{int((~ok).sum())} Zeile(n) ohne lesbare Zeit oder lesbaren Wert wurden übersprungen.")
     s = pd.Series(values[ok].to_numpy(), index=pd.DatetimeIndex(stamps[ok]))
     if s.empty:
         raise LoadProfileError("Keine Zeile mit lesbarer Zeit und lesbarem Wert gefunden.",
@@ -99,6 +109,7 @@ def parse_load_csv(source: Source) -> LoadProfile:
     duplicates = int(s.index.duplicated().sum())
     if duplicates:
         warnings.append(f"{duplicates} duplicate time stamp(s); the last value was kept.")
+        warnings_de.append(f"{duplicates} doppelte Zeitstempel, jeweils der letzte Wert wurde behalten.")
         s = s[~s.index.duplicated(keep="last")]
 
     step = _resolution(s.index)
@@ -119,10 +130,12 @@ def parse_load_csv(source: Source) -> LoadProfile:
     filled = int((missing_before_fill & kw.notna()).sum())
     if (kw < 0).any():
         warnings.append(f"{int((kw < 0).sum())} negative value(s) (feed-in) were set to 0 kW.")
+        warnings_de.append(f"{int((kw < 0).sum())} negative Werte (Einspeisung) wurden auf 0 kW gesetzt.")
         kw = kw.clip(lower=0.0)
     kw = kw.rename("base_load_kw")
     kw.index.name = "time"
     summary = _summary(kw, step, unit, header[value_col], filled, warnings)
+    summary["warnings_de"] = warnings_de
     return LoadProfile(kw=kw, summary=summary)
 
 
@@ -233,6 +246,8 @@ def _parse_times(table: pd.DataFrame, time_cols: list[int]) -> pd.Series:
     raw = table[time_cols[0]].str.strip()
     for c in time_cols[1:]:
         raw = raw + " " + table[c].str.strip()
+    marker = raw.str.extract(r"\s([aAbB])$", expand=False).str.lower()
+    raw = raw.str.replace(r"\s[aAbB]$", "", regex=True)
     has_offset = raw.str.contains(r"(?:[+-]\d{2}:?\d{2}|Z)$", regex=True).any()
     if has_offset:
         stamps = pd.to_datetime(raw, utc=True, errors="coerce", format="ISO8601")
@@ -249,6 +264,9 @@ def _parse_times(table: pd.DataFrame, time_cols: list[int]) -> pd.Series:
             f"Time stamps not readable (example: {raw.iloc[0]!r}). Expected e.g. '2025-12-31 23:45'.")
     valid = stamps[stamps.notna()]
     idx = pd.DatetimeIndex(valid)
+    if marker.notna().any():  # "a" = first pass (summer time), "b" = second pass (winter time)
+        localised = idx.tz_localize(TZ, ambiguous=(marker[valid.index] != "b").to_numpy(), nonexistent="NaT")
+        return pd.Series(localised, index=valid.index).reindex(stamps.index)
     try:
         localised = idx.tz_localize(TZ, ambiguous="infer", nonexistent="NaT")
     except (ValueError, TypeError):  # repeated fall-back hour missing or out of order

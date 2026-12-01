@@ -186,11 +186,11 @@ def test_writes_html_when_smtp_not_set(fake, sites_dir, tmp_path, smtp):
     html = path.read_text(encoding="utf-8")
     assert "Rohmühle 1 von 05:00 bis 15:30" in html
     assert "Tomorrow: run Raw mill 1" in html
-    assert "Keine neue Lastspitze" in html and "Rohmühle 1: Silo bleibt 150–1.000 t" in html
-    assert "05:00–24:00" in html and "21.000" in html and "185,8" in html
+    assert "Keine neue Lastspitze" in html and "Rohmühle 1: Silo bleibt 150 bis 1.000 t" in html
+    assert "05:00 bis 24:00" in html and "21.000" in html and "185,8" in html
     assert "Börsenpreise veröffentlicht" in html and "CC BY 4.0" in html
     assert "/energie/morgen" in html
-    assert res[0]["subject"] == "Plan für morgen, Sonntag, 29.11.2026: Zementwerk Süd – spart 144 €"
+    assert res[0]["subject"] == "Plan für morgen, Sonntag, 29.11.2026: Zementwerk Süd, spart 144 €"
     assert smtp.instances == []
     # the planner got tomorrow's published prices, no forecast flags, the plan date as today
     (site, prices, kw), = fake.calls["plan"]

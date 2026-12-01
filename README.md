@@ -138,6 +138,12 @@ flat, expensive winter Saturday (mean 191.77 €/MWh) the plans save 144 € (ce
 60 € (EV depot), 87 € (CHP 1 MW, gas 45 €/MWh Hs) and 107 € (CHP + e-boiler). The report checks the euros by hand,
 and no solve took longer than 0.4 s.
 
+**Field test with public real data, 1 Dec 2026** ([reports/field_test_2026-12-01.md](reports/field_test_2026-12-01.md)).
+A real measured company load (KIT, CC BY 4.0) with 8 e-vans and a 400 kW hospital CHP (MWM data sheet) on real prices.
+The app's plans cost exactly what an independent LP finds (93.78 € = 93.78 €). Every CHP quarter-hour decision and
+euro component matches a hand calculation. The e-van site saves 3,825 € in Sep to Nov 2026. The CHP gains
+little in winter (710 € in November at 103 €/MWh gas), because it already runs almost all the time.
+
 **Week-ahead price forecast** ([reports/forecast_eval.md](reports/forecast_eval.md)). Test period 1 Jun – 26 Nov
 2026 (179 days), scored once:
 

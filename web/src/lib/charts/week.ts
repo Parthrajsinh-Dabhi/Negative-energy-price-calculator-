@@ -66,7 +66,7 @@ export function buildWeekOption(fc: ForecastResponse, t: Dict, f: Formatters, la
         return [
           `<div style="font-weight:600">${fmtWeekday(iso, lang, "short")} ${fmtTime(iso, lang)}</div>`,
           `<div>${t.week.p50}: <b>${f.price(p50[i] ?? null, 0)}</b></div>`,
-          `<div style="color:${C.muted}">${t.week.p10p90}: ${f.num(p10[i] ?? null)} – ${f.num(p90[i] ?? null)}</div>`,
+          `<div style="color:${C.muted}">${t.week.p10p90}: ${f.span(f.num(p10[i] ?? null), f.num(p90[i] ?? null))}</div>`,
         ].join("");
       },
     },
