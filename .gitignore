@@ -15,3 +15,6 @@ reports/forecast_log.csv
 reports/alerts/
 alerts/sites/*.json
 !alerts/sites/example.json
+
+# post drafts and images (not part of the app)
+linkedin_post/

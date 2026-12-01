@@ -19,9 +19,8 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-OUT = Path(sys.argv[1])
-CSV = Path(sys.argv[2])
-OUT.mkdir(parents=True, exist_ok=True)
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("docs/screenshots")
+CSV = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("cache/field_test/Lastgang_Metallbetrieb_Sep-Nov_2026.csv")
 LIVE, REPLAY = "http://127.0.0.1:8000", "http://127.0.0.1:8001"
 VIEW = {"width": 1440, "height": 900}
 
@@ -49,6 +48,8 @@ async def nxt(pg):
 
 
 async def shot(pg, name, full=False):
+    await pg.evaluate("window.scrollTo(0, 0)")
+    await pg.wait_for_timeout(300)
     await pg.screenshot(path=str(OUT / f"{name}.png"), full_page=full)
     print("shot", name, flush=True)
 
@@ -193,4 +194,6 @@ async def main():
         await b.close()
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    OUT.mkdir(parents=True, exist_ok=True)
+    asyncio.run(main())
