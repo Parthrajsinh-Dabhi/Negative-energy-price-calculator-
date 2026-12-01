@@ -54,7 +54,7 @@ All screens below show real day-ahead prices. The two sites are built from publi
 | | |
 |---|---|
 | ![Setup, flexible load](docs/screenshots/03_setup_e_transporter.png) **Setup.** Only a few fields are required, everything else has a typical value. | ![Savings with the real load profile](docs/screenshots/05a_energiemanager_ersparnis_oben.png) **Ersparnis.** The company's real meter file for Sep to Nov 2026: 3,833 € saved, not one day worse than usual. |
-| ![CHP plan on 8 April 2026](docs/screenshots/09_bhkw_fahrplan.png) **CHP, Wed 8 April 2026** (replayed with that day's published prices, gas 50 €/MWh): run until 10:30, stop for the negative midday prices, run again from 17:15. 879 € better than heat-led operation. | ![CHP plan on 2 Dec 2026](docs/screenshots/10_bhkw_fahrplan.png) **CHP, 2 Dec 2026**, gas 103 €/MWh: prices of 169 to 324 €/MWh, so heat-led is already right and the tool says so. |
+| ![CHP plan on 8 April 2026](docs/screenshots/09_bhkw_fahrplan.png) **CHP, Wed 8 April 2026** (replayed with that day's published prices, gas 50 €/MWh): run until 10:15, stop through the negative midday prices, run again from 17:15; Thursday is planned on the price forecast. 428 € better than heat-led operation over the two days. | ![CHP plan on 2 Dec 2026](docs/screenshots/10_bhkw_fahrplan.png) **CHP, 2 Dec 2026**, gas 103 €/MWh: prices of 169 to 324 €/MWh, so heat-led is already right and the tool says so. |
 | ![7-day forecast](docs/screenshots/06_woche_prognose.png) **Woche.** Price forecast with a range for the next 7 days. | ![Phone](docs/screenshots/12_handy_bhkw.png) **On the phone.** |
 
 More screens (full pages, setup steps, the English view) are in [docs/screenshots](docs/screenshots).

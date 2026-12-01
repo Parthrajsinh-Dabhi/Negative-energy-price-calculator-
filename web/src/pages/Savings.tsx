@@ -146,7 +146,9 @@ export function SavingsResult({ result, role }: { result: BacktestResult; role: 
             value={tot.days_worse > 0 ? t.savings.daysWorseText(f.num(tot.days_worse), f.num(tot.days)) : t.savings.noWorse}
             note={
               <>
-                {t.savings.worstDay(f.day(result.worst_day.date), f.eur(result.worst_day.saving_eur))}
+                {result.worst_day.saving_eur >= 0
+                  ? t.savings.smallestDay(f.day(result.worst_day.date), f.eur(result.worst_day.saving_eur))
+                  : t.savings.worstDay(f.day(result.worst_day.date), f.eur(result.worst_day.saving_eur))}
                 <br />
                 {tot.days_worse > 0 && t.savings.daysWorseExplain}
               </>

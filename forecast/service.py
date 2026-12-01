@@ -61,6 +61,29 @@ def fetch_live_weather(today: date) -> pd.DataFrame:
     return pd.DataFrame(cols).sort_index()
 
 
+def archived_weather(hours: pd.DatetimeIndex, lead: np.ndarray) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+    """Replay of a past day: the weather forecasts that were available then, from the training archive
+    (cache/forecast/weather.parquet, previous-run day ``lead``, as in training). The live API only has the
+    current run, which does not cover a past week. None if the archive does not cover ``hours``."""
+    path = collect.DATA_DIR / "weather.parquet"
+    if not path.exists():
+        return None
+    wx = pd.read_parquet(path)
+    if len(hours) == 0 or hours[0] < wx.index[0] or hours[-1] > wx.index[-1]:
+        return None
+    sub = wx.reindex(hours)
+    out = pd.DataFrame(index=hours, columns=[f"{loc}_{v}" for loc in LOCATIONS for v in WEATHER_VARS], dtype=float)
+    for k in np.unique(lead):
+        rows = hours[lead == k]
+        for loc in LOCATIONS:
+            for v in WEATHER_VARS:
+                col = sub.loc[rows, f"{loc}_{v}_d{int(k)}"]
+                out.loc[rows, f"{loc}_{v}"] = col.fillna(sub.loc[rows, f"{loc}_{v}_d0"]).to_numpy()
+    base = pd.DataFrame({f"{loc}_{v}": wx[f"{loc}_{v}_d0"] for loc in LOCATIONS for v in WEATHER_VARS},
+                        index=wx.index)
+    return out, base
+
+
 def week_ahead(now=None) -> pd.DataFrame:
     """Forecast DataFrame with columns ``t`` (15-min step start, Europe/Berlin), ``p10``, ``p50``, ``p90``
     (EUR/MWh), ``prob_negative`` (0..1), ``lead_days``. ``attrs``: issued_at, last_published_day, source.
@@ -79,9 +102,14 @@ def week_ahead(now=None) -> pd.DataFrame:
     hours = pd.date_range(pd.Timestamp(first).tz_localize(TZ), pd.Timestamp(last + timedelta(days=1)).tz_localize(TZ),
                           freq="1h", inclusive="left").tz_convert("UTC")
     lead = np.array([(d - lpd).days for d in hours.tz_convert(TZ).date])
-    weather = fetch_live_weather(today)
     published = prices_h[prices_h.index.tz_convert(TZ).date <= lpd]
-    feats = features.build(hours, lead, weather.reindex(hours), published, weather)
+    replay = today < cache.utcnow().tz_convert(TZ).date() - timedelta(days=1)
+    archived = archived_weather(hours, lead) if replay else None
+    if archived is not None:
+        feats = features.build(hours, lead, archived[0], published, archived[1])
+    else:
+        weather = fetch_live_weather(today)
+        feats = features.build(hours, lead, weather.reindex(hours), published, weather)
     pred = model.predict(_bundle(), feats)
 
     hourly = pd.DataFrame({"t": hours.tz_convert(TZ), **{c: pred[c].to_numpy() for c in ("p10", "p50", "p90",

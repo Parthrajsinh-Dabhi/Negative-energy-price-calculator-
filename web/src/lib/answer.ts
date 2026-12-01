@@ -114,7 +114,7 @@ export function buildAnswer(plan: PlanResponse, site: Site | null, t: Dict, f: F
         const carried = plan.answer.blocks.filter((b) => berlinDate(b.start) < day && endDate(b.end) >= day);
         const blocks = [...carried, ...own];
         const name = dayName(day, f);
-        if (!blocks.length) return t.answer.laterOff(name);
+        if (!blocks.length) return dayHasForecast(plan, day) ? t.answer.laterOffForecast(name) : t.answer.laterOff(name);
         const multi =
           new Set(blocks.map((b) => b.asset_id)).size > 1 || (plan.role === "consumer" && planAssets(plan, site, lang).length > 1);
         const phrase = (b: PlanBlock) => {
